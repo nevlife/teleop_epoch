@@ -1,0 +1,11 @@
+[package]
+name = "teleop_epoch_guard"
+description = "Decides which remote motion commands the vehicle may follow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
