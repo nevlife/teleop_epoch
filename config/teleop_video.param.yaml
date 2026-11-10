@@ -9,14 +9,18 @@
       burst_ms: 100
       delay_window_ms: 10000
     encoder:
-      # nvh265enc (NVIDIA GPU), nvv4l2h265enc (Jetson AGX Orin, Orin NX), x265enc (CPU).
-      element: "nvh265enc"
+      # nvcudah265enc (NVIDIA GPU), nvv4l2h265enc (Jetson AGX Orin, Orin NX), x265enc (CPU).
+      element: "nvcudah265enc"
       width: 640
       fps: 15
       # Part of the link budget given to the encoder; the rest covers framing and other teleop
       # streams.
       budget_share: 0.9
       rate_update_ms: 100
+      # A frame waiting longer than this is dropped and a keyframe follows. A keyframe is several
+      # P-frames large and leaves the pacer in debt, so a single-frame slot dropped the next frame
+      # each time and two of three frames became keyframes on a 500 kbit/s budget.
+      max_delay_ms: 250
     rate:
       # Start low: the real tether uplink ranged 0.3 to 1.8 Mbit/s per second on one day.
       start_kbps: 500

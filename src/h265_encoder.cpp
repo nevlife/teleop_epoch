@@ -34,13 +34,19 @@ Format format_of(std::string_view encoding)
 // No periodic keyframe: x265 and the Jetson encoder take a count, not "infinite".
 constexpr const char * kNoPeriodicKeyframe = "1000000";
 
+// nvcudah265enc takes NV12; the others take I420.
+const char * scaled_format(EncoderKind kind)
+{
+  return kind == EncoderKind::NvCudaH265 ? "NV12" : "I420";
+}
+
 std::string encoder_stage(const EncoderConfig & c)
 {
   const std::string kbps = std::to_string(c.bitrate_kbps);
   switch (c.kind) {
-    case EncoderKind::NvH265:
-      return "nvh265enc name=enc preset=low-latency-hq rc-mode=cbr zerolatency=true bframes=0 "
-             "gop-size=-1 bitrate=" +
+    case EncoderKind::NvCudaH265:
+      return "nvcudah265enc name=enc preset=p1 tune=ultra-low-latency rate-control=cbr "
+             "zero-reorder-delay=true b-frames=0 gop-size=-1 bitrate=" +
              kbps;
     case EncoderKind::Jetson:
       return "nvvidconv ! video/x-raw(memory:NVMM),format=NV12 ! nvv4l2h265enc name=enc "
@@ -58,7 +64,7 @@ std::string encoder_stage(const EncoderConfig & c)
 
 std::optional<EncoderKind> parse_encoder(std::string_view element)
 {
-  if (element == "nvh265enc") return EncoderKind::NvH265;
+  if (element == "nvcudah265enc") return EncoderKind::NvCudaH265;
   if (element == "nvv4l2h265enc") return EncoderKind::Jetson;
   if (element == "x265enc") return EncoderKind::X265;
   return std::nullopt;
@@ -92,9 +98,9 @@ void H265Encoder::start(const RawFrame & frame)
     std::string(f.gst) + ",width=" + std::to_string(frame.width) +
     ",height=" + std::to_string(frame.height) + ",framerate=" + std::to_string(config_.fps) +
     "/1 ! videoconvert ! videoscale ! "
-    "video/x-raw,format=I420,width=" +
-    std::to_string(config_.width) + ",height=" + std::to_string(height) + " ! " +
-    encoder_stage(config_) +
+    "video/x-raw,format=" +
+    std::string(scaled_format(config_.kind)) + ",width=" + std::to_string(config_.width) +
+    ",height=" + std::to_string(height) + " ! " + encoder_stage(config_) +
     " ! h265parse config-interval=-1 ! video/x-h265,stream-format=byte-stream,alignment=au ! "
     "appsink name=sink sync=false emit-signals=true";
   GError * error = nullptr;
@@ -102,6 +108,10 @@ void H265Encoder::start(const RawFrame & frame)
   if (error != nullptr) {
     const std::string message = error->message;
     g_error_free(error);
+    if (pipeline_ != nullptr) {
+      gst_object_unref(pipeline_);
+      pipeline_ = nullptr;
+    }
     throw std::runtime_error("cannot build the encoder pipeline: " + message);
   }
   src_ = gst_bin_get_by_name(GST_BIN(pipeline_), "src");
@@ -134,6 +144,11 @@ void H265Encoder::push(const RawFrame & frame)
 
 void H265Encoder::set_bitrate(std::uint32_t kbps)
 {
+  // x265 restarts its GOP with a keyframe on every bitrate change, so small changes are left out.
+  const std::uint32_t old = config_.bitrate_kbps;
+  if ((kbps > old ? kbps - old : old - kbps) * 10 < old) {
+    return;
+  }
   config_.bitrate_kbps = kbps;
   if (encoder_ == nullptr) {
     return;

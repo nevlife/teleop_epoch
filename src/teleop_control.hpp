@@ -1,0 +1,46 @@
+#ifndef TELEOP_EPOCH__TELEOP_CONTROL_HPP_
+#define TELEOP_EPOCH__TELEOP_CONTROL_HPP_
+
+#include "control_logic.hpp"
+
+#include <rclcpp/rclcpp.hpp>
+#include <tierlink/control.hpp>
+#include <tierlink/zenoh_link.hpp>
+
+#include <geometry_msgs/msg/twist.hpp>
+#include <std_msgs/msg/empty.hpp>
+
+#include <memory>
+#include <mutex>
+#include <optional>
+
+namespace teleop_epoch
+{
+
+// Remote motion commands from the operator, through the guard, out as the velocity command.
+class TeleopControl : public rclcpp::Node
+{
+public:
+  explicit TeleopControl(const rclcpp::NodeOptions & options);
+
+private:
+  void apply(const ControlOutput & out);
+
+  // Control messages arrive on Zenoh threads and are handled there, so a command does not wait
+  // for this node's executor; the mutex shares the logic with the watchdog timer and stop input.
+  std::mutex mutex_;
+  ControlLogic logic_;
+  zenoh::Session session_;
+  tierlink::ControlPublisher state_pub_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
+  rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr stop_sub_;
+  rclcpp::TimerBase::SharedPtr watchdog_timer_;
+  // Declared last, so they are undeclared first and no callback outlives the members above.
+  std::optional<tierlink::ControlSubscriber> arm_sub_;
+  std::optional<tierlink::ControlSubscriber> motion_sub_;
+  std::optional<tierlink::ControlSubscriber> remote_stop_sub_;
+};
+
+}  // namespace teleop_epoch
+
+#endif  // TELEOP_EPOCH__TELEOP_CONTROL_HPP_

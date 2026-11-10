@@ -43,7 +43,7 @@ EncoderKind encoder_kind(const std::string & element)
 {
   const auto kind = parse_encoder(element);
   if (!kind) {
-    throw std::invalid_argument("encoder.element must be nvh265enc, nvv4l2h265enc or x265enc");
+    throw std::invalid_argument("encoder.element must be nvcudah265enc, nvv4l2h265enc or x265enc");
   }
   return *kind;
 }
@@ -62,12 +62,14 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
         tierlink::kShortQueue)))
 {
   const auto aimd = aimd_config(*this);
+  tierlink::StreamSpec video{kStream, tierlink::Tier::Teleop, tierlink::Delivery::Frame, true, 1};
+  video.max_delay = milliseconds(declare_parameter<int>("encoder.max_delay_ms"));
   uplink_ = std::make_unique<tierlink::Uplink>(
     session_,
     tierlink::UplinkConfig{
       declare_parameter<std::string>("link.prefix"),
       tierlink::Tier::Teleop,
-      {{kStream, tierlink::Tier::Teleop, tierlink::Delivery::Frame, true, 1}},
+      {video},
       milliseconds(declare_parameter<int>("link.tick_ms")),
       milliseconds(declare_parameter<int>("link.burst_ms")),
       milliseconds(declare_parameter<int>("link.delay_window_ms"))},
@@ -106,10 +108,17 @@ void TeleopVideo::on_image(const flux_wrapper::View<sensor_msgs::msg::Image> & i
 void TeleopVideo::on_rate_timer()
 {
   const auto [decision, feedback] = uplink_->status();
-  if (decision) {
-    encoder_->set_bitrate(
-      static_cast<std::uint32_t>(static_cast<double>(decision->target_bps) * budget_share_ / 1000));
+  if (!decision) {
+    return;
   }
+  const auto kbps =
+    static_cast<std::uint32_t>(static_cast<double>(decision->target_bps) * budget_share_ / 1000);
+  encoder_->set_bitrate(kbps);
+  RCLCPP_INFO_THROTTLE(
+    get_logger(), *get_clock(), 1000,
+    "encoder %u kbit/s, queue %ld ms, stall %ld ms, %lu B in flight", kbps,
+    std::chrono::duration_cast<milliseconds>(feedback.queue_delay).count(),
+    std::chrono::duration_cast<milliseconds>(feedback.stall).count(), feedback.in_flight_bytes);
 }
 
 }  // namespace teleop_epoch

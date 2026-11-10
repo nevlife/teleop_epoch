@@ -11,11 +11,13 @@
   <buildtool_depend>pkg-config</buildtool_depend>
 
   <depend>flux_wrapper</depend>
+  <depend>geometry_msgs</depend>
   <depend>libgstreamer-plugins-base1.0-dev</depend>
   <depend>libgstreamer1.0-dev</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
   <depend>tierlink</depend>
 
   <exec_depend>capa_ros</exec_depend>

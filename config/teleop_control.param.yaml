@@ -1,0 +1,14 @@
+/**:
+  ros__parameters:
+    # Must match the operator's robot id; commands for another robot are ignored.
+    robot_id: "r01"
+    link:
+      prefix: "scv/r01"
+      # The server's Zenoh router. TCP: the school network has no UDP.
+      connect: ["tcp/127.0.0.1:7447"]
+    guard:
+      # The operator sends at 20 Hz; five missed commands stop the vehicle.
+      watchdog_ms: 250
+      # Allowed operator clock lead; the clocks are synchronized (chrony or GPS).
+      future_skew_ms: 50
+      check_ms: 20

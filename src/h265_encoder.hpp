@@ -14,9 +14,10 @@
 namespace teleop_epoch
 {
 
-// nvh265enc: NVIDIA GPU. nvv4l2h265enc: Jetson AGX Orin and Orin NX. x265enc: CPU, for hosts
-// without an encoder (Jetson Orin Nano) and for tests.
-enum class EncoderKind { NvH265, Jetson, X265 };
+// nvcudah265enc: NVIDIA GPU; it changes bitrate without a keyframe, unlike the older nvh265enc.
+// nvv4l2h265enc: Jetson AGX Orin and Orin NX. x265enc: CPU, for hosts without an encoder (Jetson
+// Orin Nano) and for tests.
+enum class EncoderKind { NvCudaH265, Jetson, X265 };
 
 std::optional<EncoderKind> parse_encoder(std::string_view element);
 
