@@ -75,6 +75,12 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
       milliseconds(declare_parameter<int>("link.delay_window_ms"))},
     std::make_unique<tierlink::Aimd>(aimd));
   stream_ = *uplink_->stream_id(kStream);
+  policy_ = tierlink::TierPolicy{
+    declare_parameter<double>("tier.monitor_share"),
+    milliseconds(declare_parameter<int>("tier.monitor_stop_above_ms"))};
+  allowance_pub_ = std::make_unique<tierlink::ControlPublisher>(
+    session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Monitor,
+    tierlink::kAllowanceName);
   encoder_ = std::make_unique<H265Encoder>(
     EncoderConfig{
       encoder_kind(declare_parameter<std::string>("encoder.element")),
@@ -114,6 +120,9 @@ void TeleopVideo::on_rate_timer()
   const auto kbps =
     static_cast<std::uint32_t>(static_cast<double>(decision->target_bps) * budget_share_ / 1000);
   encoder_->set_bitrate(kbps);
+  allowance_pub_->send(
+    tierlink::encode_bps(
+      policy_.monitor_allowance(*decision, std::uint64_t{kbps} * 1000, feedback)));
   RCLCPP_INFO_THROTTLE(
     get_logger(), *get_clock(), 1000,
     "encoder %u kbit/s, queue %ld ms, stall %ld ms, %lu B in flight", kbps,

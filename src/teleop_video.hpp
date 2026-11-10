@@ -6,6 +6,7 @@
 
 #include <flux_wrapper/flux_wrapper.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <tierlink/control.hpp>
 #include <tierlink/zenoh_link.hpp>
 
 #include <sensor_msgs/msg/image.hpp>
@@ -17,7 +18,8 @@ namespace teleop_epoch
 {
 
 // The operator's front camera: thinned to the target rate, encoded to H.265 at the bitrate the
-// link controller allows, and sent on the teleop tier.
+// link controller allows, and sent on the teleop tier. It owns the link controller, so it also
+// publishes the budget the monitoring agent may use.
 class TeleopVideo : public rclcpp::Node
 {
 public:
@@ -33,6 +35,8 @@ private:
   zenoh::Session session_;
   std::unique_ptr<tierlink::Uplink> uplink_;
   std::size_t stream_;
+  tierlink::TierPolicy policy_;
+  std::unique_ptr<tierlink::ControlPublisher> allowance_pub_;
   // Declared after the uplink: it calls the uplink from GStreamer's thread, so it goes first.
   std::unique_ptr<H265Encoder> encoder_;
 
