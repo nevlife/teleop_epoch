@@ -1,0 +1,5 @@
+# name | sender args | receiver args
+rtp_gcc_rpli_jb200|--transport rtp --gcc|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+rtp_gcc_rpli_640|--transport rtp --gcc --scale-kbps 1000|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+rtp_gcc_rpli_640_min150|--transport rtp --gcc --scale-kbps 1000 --min-kbps 150|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+rtp_gcc_rpli_640_nogop|--transport rtp --gcc --scale-kbps 1000 --gop -1|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6

@@ -1,0 +1,11 @@
+# One stall per direction, then both; for tracing TCP recovery.
+0 up delay 20ms 3ms rate 100mbit slot 0ms 0ms loss 0% limit 2000
+0 down delay 20ms 3ms rate 100mbit slot 0ms 0ms loss 0% limit 2000
+10 up delay 20ms 3ms rate 100mbit slot 5s 5s loss 0% limit 2000
+10.5 up delay 20ms 3ms rate 100mbit slot 0ms 0ms loss 0% limit 2000
+20 down delay 20ms 3ms rate 100mbit slot 5s 5s loss 0% limit 2000
+20.25 down delay 20ms 3ms rate 100mbit slot 0ms 0ms loss 0% limit 2000
+30 up delay 20ms 3ms rate 100mbit slot 5s 5s loss 0% limit 2000
+30 down delay 20ms 3ms rate 100mbit slot 5s 5s loss 0% limit 2000
+30.5 up delay 20ms 3ms rate 100mbit slot 0ms 0ms loss 0% limit 2000
+30.5 down delay 20ms 3ms rate 100mbit slot 0ms 0ms loss 0% limit 2000

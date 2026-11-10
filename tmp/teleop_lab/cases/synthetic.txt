@@ -1,0 +1,12 @@
+# name | sender args | receiver args
+udp|--transport udp|--transport udp
+tcp|--transport tcp|--transport tcp
+rtp_nack_pli|--transport rtp|--transport rtp --jitter-ms 100
+rtp_gcc|--transport rtp --gcc|--transport rtp --jitter-ms 100
+rtp_gcc_fec|--transport rtp --gcc --fec 20|--transport rtp --jitter-ms 100 --fec
+rtp_gcc_rpli|--transport rtp --gcc|--transport rtp --jitter-ms 100 --repeat-pli
+rtp_gcc_rpli_fec|--transport rtp --gcc --fec 20|--transport rtp --jitter-ms 100 --fec --repeat-pli
+rtp_gcc_rpli_640|--transport rtp --gcc --scale-kbps 1000|--transport rtp --jitter-ms 100 --repeat-pli
+tcp_drop|--transport tcp --tcp-queue-ms 100|--transport tcp
+tcp_drop_rate|--transport tcp --tcp-queue-ms 100 --adapt|--transport tcp
+tcp_drop_rate_640|--transport tcp --tcp-queue-ms 100 --adapt --scale-kbps 1000|--transport tcp

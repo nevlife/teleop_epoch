@@ -1,0 +1,6 @@
+# name | sender args | receiver args
+rtp_gcc_nogop_1000|--transport rtp --gcc --kbps 1000 --gop -1 --scale-kbps 600|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+rtp_gcc_640_nogop_2000|--transport rtp --gcc --scale-kbps 1000 --gop -1|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+tcp_1000|--transport tcp --kbps 1000|--transport tcp --idle-s 6
+tcp_drop_1000|--transport tcp --kbps 1000 --tcp-queue-ms 100|--transport tcp --idle-s 6
+tcp_drop_lowat_bbr_1000|--transport tcp --kbps 1000 --tcp-queue-ms 100 --tcp-lowat-kb 16 --tcp-cc bbr|--transport tcp --idle-s 6

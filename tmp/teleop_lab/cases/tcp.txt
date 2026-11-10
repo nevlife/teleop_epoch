@@ -1,0 +1,3 @@
+# name | sender args | receiver args
+tcp|--transport tcp|--transport tcp
+tcp_drop|--transport tcp --tcp-queue-ms 100|--transport tcp

@@ -1,0 +1,6 @@
+# name | sender args | receiver args
+tcp|--transport tcp|--transport tcp --idle-s 6
+tcp_drop|--transport tcp --tcp-queue-ms 100|--transport tcp --idle-s 6
+rtp_rpli_jb200|--transport rtp|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+rtp_gcc_rpli_jb200|--transport rtp --gcc|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6
+rtp_gcc_rpli_fec_jb200|--transport rtp --gcc --fec 20|--transport rtp --jitter-ms 200 --fec --repeat-pli --idle-s 6

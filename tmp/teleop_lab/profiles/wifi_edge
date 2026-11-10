@@ -1,0 +1,5 @@
+# Cell edge: bursty loss (Gilbert-Elliott), capacity swinging between 6 and 2.5 Mbit/s.
+0 up delay 8ms 4ms rate 6mbit loss gemodel 2% 25% 70% 0.5% limit 300
+0 down delay 8ms 4ms rate 6mbit loss 1% limit 300
+8 up delay 12ms 6ms rate 2500kbit loss gemodel 4% 25% 70% 0.5% limit 300
+14 up delay 8ms 4ms rate 6mbit loss gemodel 2% 25% 70% 0.5% limit 300

@@ -1,0 +1,1 @@
+rtp_gcc_rpli_640_nogop|--transport rtp --gcc --scale-kbps 1000 --gop -1|--transport rtp --jitter-ms 200 --repeat-pli --idle-s 6

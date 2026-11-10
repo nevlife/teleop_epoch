@@ -1,0 +1,9 @@
+# name | sender args | receiver args
+rtp_rpli_jb100|--transport rtp|--transport rtp --jitter-ms 100 --repeat-pli
+rtp_rpli_jb200|--transport rtp|--transport rtp --jitter-ms 200 --repeat-pli
+rtp_rpli_jb300|--transport rtp|--transport rtp --jitter-ms 300 --repeat-pli
+rtp_rpli_jb50_keep|--transport rtp|--transport rtp --jitter-ms 50 --repeat-pli --keep-late
+rtp_rpli_jb100_keep|--transport rtp|--transport rtp --jitter-ms 100 --repeat-pli --keep-late
+rtp_gcc_rpli_jb200|--transport rtp --gcc|--transport rtp --jitter-ms 200 --repeat-pli
+rtp_gcc_rpli_jb100_keep|--transport rtp --gcc|--transport rtp --jitter-ms 100 --repeat-pli --keep-late
+rtp_gcc_rpli_fec_jb200|--transport rtp --gcc --fec 20|--transport rtp --jitter-ms 200 --fec --repeat-pli
