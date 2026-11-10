@@ -96,6 +96,19 @@ TEST(Guard, WatchdogLatchesUntilANewEpoch)
   EXPECT_FALSE(g.arm("session-b", 11, SteadyNs{270 * kMs}));
 }
 
+TEST(Guard, ALiveSessionKeepsOthersFromArming)
+{
+  auto g = guard();
+  g.arm("session-a", 10, SteadyNs{0});
+  EXPECT_FALSE(rejected(g.accept(command(1, 1000), UnixNs{1000 * kMs}, SteadyNs{100 * kMs})));
+  EXPECT_EQ(g.arm("session-b", 11, SteadyNs{300 * kMs}), ArmError::Busy);
+  EXPECT_FALSE(rejected(g.accept(command(2, 1000), UnixNs{1000 * kMs}, SteadyNs{300 * kMs})));
+  EXPECT_FALSE(g.arm("session-b", 12, SteadyNs{551 * kMs}));
+
+  g.disarm(teleop_epoch::StopReason{teleop_epoch::StopKind::External, "remote stop"});
+  EXPECT_FALSE(g.arm("session-c", 13, SteadyNs{552 * kMs}));
+}
+
 TEST(Guard, ReleasedDeadmanCommandsAStop)
 {
   auto g = guard();

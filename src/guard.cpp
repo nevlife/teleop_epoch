@@ -20,6 +20,9 @@ std::optional<ArmError> Guard::arm(
   if (epoch <= epoch_) {
     return ArmError::StaleEpoch;
   }
+  if (armed() && session_id != session_id_ && now.ns - last_command_.ns <= watchdog_.count()) {
+    return ArmError::Busy;
+  }
   session_id_ = session_id;
   epoch_ = epoch;
   last_sequence_.reset();

@@ -12,7 +12,8 @@
 // armed session and epoch, in increasing sequence, inside their validity window and with finite
 // values. Arming needs an epoch greater than every epoch armed before, and a watchdog trip
 // disarms until a new epoch arrives, so a command that a network queue releases late can never
-// move the vehicle again.
+// move the vehicle again. While the armed session is inside its watchdog, an arm from another
+// session is refused, so a second operator cannot take over by mistake.
 namespace teleop_epoch
 {
 
@@ -63,7 +64,7 @@ struct StopReason
   std::string detail;
 };
 
-enum class ArmError { EmptySession, StaleEpoch };
+enum class ArmError { EmptySession, StaleEpoch, Busy };
 
 class Guard
 {

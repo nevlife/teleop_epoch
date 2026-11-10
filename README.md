@@ -50,7 +50,9 @@ A bitrate change under a tenth is not passed to the encoder, so `x265enc` keeps 
 
 Listens on the teleop control keys `arm`, `motion` and `stop`, and answers on `state`. An arm
 request needs a session epoch above every one armed before; the operator takes one from the
-server. Accepted motion commands go out on `~/output/cmd_vel` (`geometry_msgs/Twist`). A remote
+server. While the armed session is inside its watchdog, an arm from another session is refused
+(`another session is armed`), so a second operator cannot take over by mistake. Nothing
+authenticates an operator. Accepted motion commands go out on `~/output/cmd_vel` (`geometry_msgs/Twist`). A remote
 stop, an empty message on `~/input/stop`, or the watchdog disarm and publish one zero command, so
 the vehicle halts without waiting for the base's own timeout.
 

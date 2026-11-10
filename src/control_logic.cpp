@@ -34,7 +34,9 @@ ControlOutput ControlLogic::on_arm(const std::vector<std::uint8_t> & message, St
   }
   const auto error = guard_.arm(arm->session_id, arm->epoch, now);
   if (error) {
-    const char * reason = *error == ArmError::StaleEpoch ? "stale epoch" : "empty session";
+    const char * reason = *error == ArmError::StaleEpoch ? "stale epoch"
+                          : *error == ArmError::Busy     ? "another session is armed"
+                                                         : "empty session";
     return ControlOutput{
       std::nullopt, ArmState{robot_id_, arm->session_id, arm->epoch, false, reason}};
   }
