@@ -1,0 +1,9 @@
+Exception in thread Thread-1 (send_loop):
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/threading.py", line 1073, in _bootstrap_inner
+    self.run()
+  File "/usr/lib/python3.12/threading.py", line 1010, in run
+    self._target(*self._args, **self._kwargs)
+  File "teleop_lab/sender.py", line 274, in send_loop
+    sock.sendall(msg)
+ConnectionResetError: [Errno 104] Connection reset by peer
