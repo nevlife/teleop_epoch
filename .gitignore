@@ -1,2 +1,4 @@
-/target
+/build/
+/install/
+/log/
 /tmp/teleop_lab/clips/
