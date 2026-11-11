@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 
 namespace teleop_epoch
 {
@@ -34,6 +35,7 @@ private:
   FrameGate gate_;
   zenoh::Session session_;
   std::unique_ptr<tierlink::Uplink> uplink_;
+  std::optional<zenoh::LivelinessToken> alive_;
   std::size_t stream_;
   tierlink::TierPolicy policy_;
   std::unique_ptr<tierlink::ControlPublisher> allowance_pub_;

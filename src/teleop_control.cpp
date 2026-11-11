@@ -39,7 +39,10 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
       tierlink::make_config(
         "client", declare_parameter<std::vector<std::string>>("link.connect"), {}, std::nullopt))),
   state_pub_(
-    session_, declare_parameter<std::string>("link.prefix"), tierlink::Tier::Teleop, "state")
+    session_, declare_parameter<std::string>("link.prefix"), tierlink::Tier::Teleop, "state"),
+  issuer_(session_, get_parameter("link.prefix").as_string()),
+  alive_(session_.liveliness_declare_token(
+    zenoh::KeyExpr(tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_control"))))
 {
   const std::string prefix = get_parameter("link.prefix").as_string();
   cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("~/output/cmd_vel", 1);

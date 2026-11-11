@@ -32,6 +32,9 @@ private:
   ControlLogic logic_;
   zenoh::Session session_;
   tierlink::ControlPublisher state_pub_;
+  // The vehicle issues its own session epochs: its guard is what checks them.
+  tierlink::EpochIssuer issuer_;
+  zenoh::LivelinessToken alive_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr stop_sub_;
   rclcpp::TimerBase::SharedPtr watchdog_timer_;

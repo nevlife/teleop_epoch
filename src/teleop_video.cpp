@@ -75,6 +75,8 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
       milliseconds(declare_parameter<int>("link.delay_window_ms"))},
     std::make_unique<tierlink::Aimd>(aimd));
   stream_ = *uplink_->stream_id(kStream);
+  alive_.emplace(session_.liveliness_declare_token(
+    zenoh::KeyExpr(tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_video"))));
   policy_ = tierlink::TierPolicy{
     declare_parameter<double>("tier.monitor_share"),
     milliseconds(declare_parameter<int>("tier.monitor_stop_above_ms"))};

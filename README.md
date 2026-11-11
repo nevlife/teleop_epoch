@@ -27,8 +27,8 @@ ros2 launch teleop_epoch teleop.launch.py input_image:=<camera topic> cmd_vel:=<
 
 Both components run in one `capa_component_container` unless `container:=` names a running one,
 because flux needs it. Parameters are in `config/teleop_video.param.yaml` and
-`config/teleop_control.param.yaml`. The server is `tierlink_server` from tierlink, which also
-issues the session epochs.
+`config/teleop_control.param.yaml`. The server only routes: a Zenoh router that
+both the vehicle and the operator connect to.
 
 ### teleop_video
 
@@ -49,8 +49,9 @@ A bitrate change under a tenth is not passed to the encoder, so `x265enc` keeps 
 ### teleop_control
 
 Listens on the teleop control keys `arm`, `motion` and `stop`, and answers on `state`. An arm
-request needs a session epoch above every one armed before; the operator takes one from the
-server. While the armed session is inside its watchdog, an arm from another session is refused
+request needs a session epoch above every one armed before; the operator takes one from
+`teleop_control`, which answers on `<prefix>/teleop/session`. While the armed session is inside
+its watchdog, an arm from another session is refused
 (`another session is armed`), so a second operator cannot take over by mistake. Nothing
 authenticates an operator. Accepted motion commands go out on `~/output/cmd_vel` (`geometry_msgs/Twist`). A remote
 stop, an empty message on `~/input/stop`, or the watchdog disarm and publish one zero command, so
