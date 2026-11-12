@@ -17,9 +17,25 @@ namespace
 
 constexpr std::int64_t kMs = 1'000'000;
 
-ControlLogic logic()
+constexpr teleop_epoch::Limits kAnyTurn{2.0, 1.0, 0.0};
+
+ControlLogic logic(teleop_epoch::Limits limits = kAnyTurn)
 {
-  return ControlLogic("r01", std::chrono::milliseconds(250), std::chrono::milliseconds(50));
+  return ControlLogic("r01", std::chrono::milliseconds(250), std::chrono::milliseconds(50), limits);
+}
+
+std::vector<std::uint8_t> drive(std::uint64_t seq, double linear, double angular)
+{
+  return teleop_epoch::encode(MotionCommand{
+    "r01", "s1", 10, seq, UnixNs{1000 * kMs}, std::chrono::milliseconds(200), linear, angular,
+    true});
+}
+
+ControlLogic armed(teleop_epoch::Limits limits = kAnyTurn)
+{
+  auto c = logic(limits);
+  c.on_arm(teleop_epoch::encode(ArmRequest{"r01", "s1", 10}), SteadyNs{0});
+  return c;
 }
 
 std::vector<std::uint8_t> motion(std::uint64_t seq, std::int64_t sent_ms, std::uint64_t epoch = 10)
@@ -91,4 +107,58 @@ TEST(ControlLogic, StopsAndTheWatchdogHaltAtOnce)
   ASSERT_TRUE(trip.motion && trip.state);
   EXPECT_EQ(trip.state->reason, "watchdog");
   EXPECT_FALSE(c.on_tick(SteadyNs{400 * kMs}).motion);
+}
+
+TEST(ControlLogic, ClampsToTheVehicleLimits)
+{
+  auto c = armed();
+  const auto out = c.on_motion(drive(1, 3.0, -4.0), UnixNs{1000 * kMs}, SteadyNs{0});
+  ASSERT_TRUE(out.motion);
+  EXPECT_EQ(out.motion->linear_mps, 2.0);
+  EXPECT_EQ(out.motion->angular_rps, -1.0);
+}
+
+TEST(ControlLogic, ACarLikeVehicleCannotTurnOnTheSpot)
+{
+  auto c = armed(teleop_epoch::Limits{1.5, 1.15, 1.31});
+  auto out = c.on_motion(drive(1, 0.0, 0.8), UnixNs{1000 * kMs}, SteadyNs{0});
+  ASSERT_TRUE(out.motion);
+  EXPECT_EQ(out.motion->angular_rps, 0.0);
+  out = c.on_motion(drive(2, -0.655, 0.8), UnixNs{1000 * kMs}, SteadyNs{0});
+  ASSERT_TRUE(out.motion);
+  EXPECT_NEAR(out.motion->angular_rps, 0.5, 1e-9);
+}
+
+TEST(ControlLogic, EstopDisarmsAndAsksToLatchAndResetOnlyAsksToRelease)
+{
+  auto c = armed();
+  const auto stop = teleop_epoch::encode(StopCommand{"r01", "other", 0});
+  const auto out = c.on_estop(stop);
+  EXPECT_TRUE(out.estop);
+  ASSERT_TRUE(out.motion);
+  EXPECT_EQ(out.motion->linear_mps, 0.0);
+  ASSERT_TRUE(out.state);
+  EXPECT_FALSE(out.state->armed);
+  EXPECT_EQ(out.state->reason, "e-stop");
+  const auto reset = c.on_estop_reset(stop);
+  EXPECT_TRUE(reset.estop_reset);
+  EXPECT_FALSE(reset.state);
+  EXPECT_FALSE(c.on_estop(teleop_epoch::encode(StopCommand{"r02", "other", 0})).estop);
+}
+
+TEST(ControlLogic, RecordsARejectionOncePerReason)
+{
+  auto c = logic();
+  auto out = c.on_motion(drive(1, 0.1, 0.0), UnixNs{1000 * kMs}, SteadyNs{0});
+  ASSERT_TRUE(out.event);
+  EXPECT_EQ(*out.event, "motion rejected: not armed");
+  EXPECT_FALSE(c.on_motion(drive(2, 0.1, 0.0), UnixNs{1000 * kMs}, SteadyNs{0}).event);
+}
+
+TEST(Messages, HopRoundTrips)
+{
+  const auto rtt =
+    teleop_epoch::decode_hop(teleop_epoch::encode_hop(std::chrono::milliseconds(42)));
+  ASSERT_TRUE(rtt);
+  EXPECT_EQ(*rtt, std::chrono::milliseconds(42));
 }

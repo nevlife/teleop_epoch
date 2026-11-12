@@ -191,4 +191,16 @@ std::optional<ArmState> decode_state(const std::vector<std::uint8_t> & b)
   return checked(r, std::move(m));
 }
 
+std::vector<std::uint8_t> encode_hop(Nanos rtt)
+{
+  return Writer().u64(static_cast<std::uint64_t>(rtt.count())).done();
+}
+
+std::optional<Nanos> decode_hop(const std::vector<std::uint8_t> & b)
+{
+  Reader r(b);
+  const Nanos rtt(static_cast<std::int64_t>(r.u64()));
+  return checked(r, rtt);
+}
+
 }  // namespace teleop_epoch

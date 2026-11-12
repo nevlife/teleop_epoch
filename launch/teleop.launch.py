@@ -31,6 +31,9 @@ def launch_setup(context):
             remappings=[
                 ('~/output/cmd_vel', LaunchConfiguration('cmd_vel')),
                 ('~/input/stop', LaunchConfiguration('stop')),
+                ('~/output/estop', LaunchConfiguration('estop')),
+                ('~/output/estop_reset', LaunchConfiguration('estop_reset')),
+                ('~/output/events', 'teleop/events'),
             ],
         ),
     ]
@@ -60,6 +63,8 @@ def generate_launch_description():
             DeclareLaunchArgument('input_image'),
             DeclareLaunchArgument('cmd_vel'),
             DeclareLaunchArgument('stop', default_value='teleop/stop'),
+            DeclareLaunchArgument('estop', default_value='/remote/estop'),
+            DeclareLaunchArgument('estop_reset', default_value='/remote/estop_reset'),
             DeclareLaunchArgument('container', default_value=''),
             DeclareLaunchArgument('video_params', default_value=config('teleop_video.param.yaml')),
             DeclareLaunchArgument(

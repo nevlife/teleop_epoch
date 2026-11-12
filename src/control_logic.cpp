@@ -1,5 +1,7 @@
 #include "control_logic.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
 #include <variant>
@@ -8,8 +10,43 @@
 namespace teleop_epoch
 {
 
-ControlLogic::ControlLogic(std::string robot_id, Nanos watchdog, Nanos future_skew)
-: robot_id_(robot_id), guard_(std::move(robot_id), watchdog, future_skew)
+namespace
+{
+
+const char * reject_name(Reject r)
+{
+  switch (r) {
+    case Reject::NotArmed:
+      return "not armed";
+    case Reject::WrongSession:
+      return "wrong session";
+    case Reject::OldSequence:
+      return "old sequence";
+    case Reject::Expired:
+      return "expired";
+    case Reject::FutureTimestamp:
+      return "future timestamp";
+    case Reject::InvalidValue:
+      return "invalid value";
+  }
+  return "unknown";
+}
+
+Motion limited(Motion m, const Limits & l)
+{
+  m.linear_mps = std::clamp(m.linear_mps, -l.max_linear_mps, l.max_linear_mps);
+  double cap = l.max_angular_rps;
+  if (l.min_turn_radius_m > 0.0) {
+    cap = std::min(cap, std::abs(m.linear_mps) / l.min_turn_radius_m);
+  }
+  m.angular_rps = std::clamp(m.angular_rps, -cap, cap);
+  return m;
+}
+
+}  // namespace
+
+ControlLogic::ControlLogic(std::string robot_id, Nanos watchdog, Nanos future_skew, Limits limits)
+: robot_id_(robot_id), guard_(std::move(robot_id), watchdog, future_skew), limits_(limits)
 {
 }
 
@@ -55,9 +92,19 @@ ControlOutput ControlLogic::on_motion(
   }
   const auto result = guard_.accept(*cmd, now, steady);
   if (const auto * motion = std::get_if<Motion>(&result)) {
-    return ControlOutput{*motion, std::nullopt};
+    last_reject_.reset();
+    ControlOutput out;
+    out.motion = limited(*motion, limits_);
+    return out;
   }
-  return {};
+  const Reject reject = std::get<Reject>(result);
+  if (last_reject_ == reject) {
+    return {};
+  }
+  last_reject_ = reject;
+  ControlOutput out;
+  out.event = std::string("motion rejected: ") + reject_name(reject);
+  return out;
 }
 
 ControlOutput ControlLogic::on_stop(const std::vector<std::uint8_t> & message)
@@ -67,6 +114,30 @@ ControlOutput ControlLogic::on_stop(const std::vector<std::uint8_t> & message)
     return {};
   }
   return stopped("remote stop");
+}
+
+ControlOutput ControlLogic::on_estop(const std::vector<std::uint8_t> & message)
+{
+  const auto stop = decode_stop(message);
+  if (!stop || stop->robot_id != robot_id_) {
+    return {};
+  }
+  ControlOutput out = stopped("e-stop");
+  out.estop = true;
+  out.event = "e-stop from session " + stop->session_id;
+  return out;
+}
+
+ControlOutput ControlLogic::on_estop_reset(const std::vector<std::uint8_t> & message)
+{
+  const auto stop = decode_stop(message);
+  if (!stop || stop->robot_id != robot_id_) {
+    return {};
+  }
+  ControlOutput out;
+  out.estop_reset = true;
+  out.event = "e-stop reset from session " + stop->session_id;
+  return out;
 }
 
 ControlOutput ControlLogic::on_local_stop()

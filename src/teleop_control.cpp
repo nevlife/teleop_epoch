@@ -33,17 +33,25 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
   logic_(
     declare_parameter<std::string>("robot_id"),
     milliseconds(declare_parameter<int>("guard.watchdog_ms")),
-    milliseconds(declare_parameter<int>("guard.future_skew_ms"))),
+    milliseconds(declare_parameter<int>("guard.future_skew_ms")),
+    Limits{
+      declare_parameter<double>("vehicle.max_linear_mps"),
+      declare_parameter<double>("vehicle.max_angular_rps"),
+      declare_parameter<double>("vehicle.min_turn_radius_m")}),
   session_(zenoh::Session::open(tierlink::make_config(
     "client", declare_parameter<std::vector<std::string>>("link.connect"), {}, std::nullopt))),
   state_pub_(
     session_, declare_parameter<std::string>("link.prefix"), tierlink::Tier::Teleop, "state"),
   issuer_(session_, get_parameter("link.prefix").as_string()),
   alive_(session_.liveliness_declare_token(zenoh::KeyExpr(
-    tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_control"))))
+    tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_control")))),
+  hop_pub_(session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Teleop, "hop")
 {
   const std::string prefix = get_parameter("link.prefix").as_string();
   cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("~/output/cmd_vel", 1);
+  estop_pub_ = create_publisher<std_msgs::msg::Empty>("~/output/estop", 10);
+  estop_reset_pub_ = create_publisher<std_msgs::msg::Empty>("~/output/estop_reset", 10);
+  event_pub_ = create_publisher<std_msgs::msg::String>("~/output/events", 10);
   stop_sub_ = create_subscription<std_msgs::msg::Empty>(
     "~/input/stop", 10, [this](std_msgs::msg::Empty::ConstSharedPtr) {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -66,6 +74,27 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
   motion_sub_ = subscribe(
     "motion", [this](const auto & m) { return logic_.on_motion(m, unix_now(), steady_now()); });
   remote_stop_sub_ = subscribe("stop", [this](const auto & m) { return logic_.on_stop(m); });
+  estop_sub_ = subscribe("estop", [this](const auto & m) { return logic_.on_estop(m); });
+  estop_reset_sub_ =
+    subscribe("estop_reset", [this](const auto & m) { return logic_.on_estop_reset(m); });
+
+  const auto ping_period = milliseconds(declare_parameter<int>("link.ping_ms"));
+  pinger_ = std::thread([this, prefix, ping_period] {
+    while (!stopping_) {
+      const auto next = std::chrono::steady_clock::now() + ping_period;
+      const auto rtt = tierlink::ping_server(session_, prefix, ping_period.count());
+      if (rtt) {
+        hop_pub_.send(encode_hop(*rtt));
+      }
+      std::this_thread::sleep_until(next);
+    }
+  });
+}
+
+TeleopControl::~TeleopControl()
+{
+  stopping_ = true;
+  pinger_.join();
 }
 
 void TeleopControl::apply(const ControlOutput & out)
@@ -76,12 +105,30 @@ void TeleopControl::apply(const ControlOutput & out)
     twist.angular.z = out.motion->angular_rps;
     cmd_pub_->publish(twist);
   }
+  if (out.estop) {
+    estop_pub_->publish(std_msgs::msg::Empty());
+  }
+  if (out.estop_reset) {
+    estop_reset_pub_->publish(std_msgs::msg::Empty());
+  }
   if (out.state) {
     state_pub_.send(encode(*out.state));
-    RCLCPP_INFO(
-      get_logger(), "%s epoch %lu%s%s", out.state->armed ? "armed" : "disarmed", out.state->epoch,
-      out.state->reason.empty() ? "" : ": ", out.state->reason.c_str());
+    record(
+      std::string(out.state->armed ? "armed" : "disarmed") + " epoch " +
+      std::to_string(out.state->epoch) + (out.state->reason.empty() ? "" : ": ") +
+      out.state->reason);
   }
+  if (out.event) {
+    record(*out.event);
+  }
+}
+
+void TeleopControl::record(const std::string & event)
+{
+  RCLCPP_INFO(get_logger(), "%s", event.c_str());
+  std_msgs::msg::String msg;
+  msg.data = event;
+  event_pub_->publish(msg);
 }
 
 }  // namespace teleop_epoch

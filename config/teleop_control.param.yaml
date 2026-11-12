@@ -4,11 +4,20 @@
     robot_id: "r01"
     link:
       prefix: "scv/r01"
-      # The server's Zenoh router. TCP: the school network has no UDP.
+      # The vehicle's router, tierlink_edge on this host; it holds the links to the server.
       connect: ["tcp/127.0.0.1:7447"]
+      # Round trip to the server, sent to the operator on the hop key.
+      ping_ms: 1000
     guard:
       # The operator sends at 20 Hz; five missed commands stop the vehicle.
       watchdog_ms: 250
       # Allowed operator clock lead; the clocks are synchronized (chrony or GPS).
       future_skew_ms: 50
       check_ms: 20
+    vehicle:
+      # Hunter 2.0 (hunter_base's HunterV2Params): 1.5 m/s, wheelbase 0.65 m and central steering
+      # angle 0.461 rad, so the tightest turn is 0.65 / tan(0.461) = 1.31 m. A vehicle that turns on
+      # the spot (differential drive) sets min_turn_radius_m to 0.
+      max_linear_mps: 1.5
+      max_angular_rps: 1.15
+      min_turn_radius_m: 1.31
