@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace teleop_epoch
@@ -33,11 +34,24 @@ struct Limits
   double min_turn_radius_m;
 };
 
+// A slower limit while the operator's view or commands are late, before the watchdog stops the
+// vehicle. Video delay is the teleop tier's excess delay from its link reports; a report older than
+// report_timeout counts as no report. The limit is lifted once neither was late for hold.
+struct Degrade
+{
+  Nanos video_delay;
+  Nanos command_age;
+  Nanos report_timeout;
+  Nanos hold;
+  double linear_mps;
+};
+
 // Decodes the operator's control messages and runs them through the guard.
 class ControlLogic
 {
 public:
-  ControlLogic(std::string robot_id, Nanos watchdog, Nanos future_skew, Limits limits);
+  ControlLogic(
+    std::string robot_id, Nanos watchdog, Nanos future_skew, Limits limits, Degrade degrade);
 
   ControlOutput on_arm(const std::vector<std::uint8_t> & message, SteadyNs now);
   ControlOutput on_motion(const std::vector<std::uint8_t> & message, UnixNs now, SteadyNs steady);
@@ -46,14 +60,21 @@ public:
   ControlOutput on_estop_reset(const std::vector<std::uint8_t> & message);
   ControlOutput on_local_stop();
   ControlOutput on_tick(SteadyNs now);
+  void on_video_delay(Nanos delay, SteadyNs now);
 
 private:
   ControlOutput stopped(const std::string & reason);
   ArmState state(bool armed, const std::string & reason) const;
+  // The reason the speed is limited for a command that took age to arrive; empty when it is not.
+  std::string late(Nanos age, SteadyNs now);
 
   std::string robot_id_;
   Guard guard_;
   Limits limits_;
+  Degrade degrade_;
+  std::optional<std::pair<SteadyNs, Nanos>> video_delay_;
+  std::optional<SteadyNs> last_late_;
+  std::string limit_reason_;
   std::string session_id_;
   // A rejected command is recorded once per reason, not at the operator's command rate.
   std::optional<Reject> last_reject_;

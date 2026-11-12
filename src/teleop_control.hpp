@@ -5,6 +5,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <tierlink/control.hpp>
+#include <tierlink/link_manager.hpp>
 #include <tierlink/zenoh_link.hpp>
 
 #include <geometry_msgs/msg/twist.hpp>
@@ -55,6 +56,8 @@ private:
   std::optional<tierlink::ControlSubscriber> remote_stop_sub_;
   std::optional<tierlink::ControlSubscriber> estop_sub_;
   std::optional<tierlink::ControlSubscriber> estop_reset_sub_;
+  // The teleop tier's link reports from teleop_video: how late the operator's view is.
+  std::optional<zenoh::Subscriber<void>> video_report_sub_;
   // Times the hop to the server off the executor: a ping blocks for up to its timeout.
   std::atomic<bool> stopping_{false};
   std::thread pinger_;

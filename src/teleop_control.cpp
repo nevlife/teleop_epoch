@@ -2,6 +2,7 @@
 
 #include <rclcpp_components/register_node_macro.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -37,7 +38,13 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
     Limits{
       declare_parameter<double>("vehicle.max_linear_mps"),
       declare_parameter<double>("vehicle.max_angular_rps"),
-      declare_parameter<double>("vehicle.min_turn_radius_m")}),
+      declare_parameter<double>("vehicle.min_turn_radius_m")},
+    Degrade{
+      milliseconds(declare_parameter<int>("degrade.video_delay_ms")),
+      milliseconds(declare_parameter<int>("degrade.command_age_ms")),
+      milliseconds(declare_parameter<int>("degrade.report_timeout_ms")),
+      milliseconds(declare_parameter<int>("degrade.hold_ms")),
+      declare_parameter<double>("degrade.linear_mps")}),
   session_(zenoh::Session::open(tierlink::make_config(
     "client", declare_parameter<std::vector<std::string>>("link.connect"), {}, std::nullopt))),
   state_pub_(
@@ -77,6 +84,17 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
   estop_sub_ = subscribe("estop", [this](const auto & m) { return logic_.on_estop(m); });
   estop_reset_sub_ =
     subscribe("estop_reset", [this](const auto & m) { return logic_.on_estop_reset(m); });
+
+  video_report_sub_ = session_.declare_subscriber(
+    zenoh::KeyExpr(tierlink::report_key(prefix, tierlink::Tier::Teleop)),
+    [this](zenoh::Sample & sample) {
+      const auto r = tierlink::decode_report(sample.get_payload().as_vector());
+      if (r) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        logic_.on_video_delay(std::max(r->queue_delay, r->stall), steady_now());
+      }
+    },
+    zenoh::closures::none);
 
   const auto ping_period = milliseconds(declare_parameter<int>("link.ping_ms"));
   pinger_ = std::thread([this, prefix, ping_period] {

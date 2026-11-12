@@ -14,6 +14,15 @@
       # Allowed operator clock lead; the clocks are synchronized (chrony or GPS).
       future_skew_ms: 50
       check_ms: 20
+    degrade:
+      # Above either delay the speed is capped at linear_mps until neither was late for hold_ms.
+      # Video delay is above the link's usual delay; command age is the full one-way delay.
+      video_delay_ms: 150
+      command_age_ms: 150
+      # teleop_video reports every 100 ms; without a report only the command age counts.
+      report_timeout_ms: 500
+      hold_ms: 1000
+      linear_mps: 0.5
     vehicle:
       # Hunter 2.0 (hunter_base's HunterV2Params): 1.5 m/s, wheelbase 0.65 m and central steering
       # angle 0.461 rad, so the tightest turn is 0.65 / tan(0.461) = 1.31 m. A vehicle that turns on

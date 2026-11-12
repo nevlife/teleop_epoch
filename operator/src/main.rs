@@ -197,6 +197,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 let st = self.link.status.lock().unwrap();
                 let (text, color) = match &st.arm {
+                    Some(a) if a.armed && !a.reason.is_empty() => (format!("ARMED  epoch {}, {}", a.epoch, a.reason), egui::Color32::from_rgb(200, 170, 40)),
                     Some(a) if a.armed => (format!("ARMED  epoch {}", a.epoch), egui::Color32::from_rgb(40, 170, 80)),
                     Some(a) => (format!("DISARMED: {}", a.reason), egui::Color32::from_rgb(200, 120, 40)),
                     None => ("NO VEHICLE STATE".to_string(), egui::Color32::GRAY),

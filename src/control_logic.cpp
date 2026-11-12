@@ -1,6 +1,7 @@
 #include "control_logic.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -43,16 +44,52 @@ Motion limited(Motion m, const Limits & l)
   return m;
 }
 
+std::string late_by(const char * what, Nanos delay)
+{
+  return std::string("speed limited: ") + what + " " +
+         std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(delay).count()) +
+         " ms late";
+}
+
 }  // namespace
 
-ControlLogic::ControlLogic(std::string robot_id, Nanos watchdog, Nanos future_skew, Limits limits)
-: robot_id_(robot_id), guard_(std::move(robot_id), watchdog, future_skew), limits_(limits)
+ControlLogic::ControlLogic(
+  std::string robot_id, Nanos watchdog, Nanos future_skew, Limits limits, Degrade degrade)
+: robot_id_(robot_id),
+  guard_(std::move(robot_id), watchdog, future_skew),
+  limits_(limits),
+  degrade_(degrade)
 {
+}
+
+void ControlLogic::on_video_delay(Nanos delay, SteadyNs now)
+{
+  video_delay_ = std::make_pair(now, delay);
+}
+
+std::string ControlLogic::late(Nanos age, SteadyNs now)
+{
+  std::string reason;
+  if (
+    video_delay_ && now.ns - video_delay_->first.ns <= degrade_.report_timeout.count() &&
+    video_delay_->second > degrade_.video_delay) {
+    reason = late_by("video", video_delay_->second);
+  } else if (age > degrade_.command_age) {
+    reason = late_by("command", age);
+  }
+  if (!reason.empty()) {
+    last_late_ = now;
+    return reason;
+  }
+  if (last_late_ && now.ns - last_late_->ns < degrade_.hold.count()) {
+    return limit_reason_;
+  }
+  return "";
 }
 
 ArmState ControlLogic::state(bool armed, const std::string & reason) const
 {
-  return ArmState{robot_id_, session_id_, guard_.epoch(), armed, reason};
+  return ArmState{robot_id_, session_id_, guard_.epoch(), armed, armed ? limit_reason_ : reason};
 }
 
 ControlOutput ControlLogic::stopped(const std::string & reason)
@@ -94,7 +131,20 @@ ControlOutput ControlLogic::on_motion(
   if (const auto * motion = std::get_if<Motion>(&result)) {
     last_reject_.reset();
     ControlOutput out;
-    out.motion = limited(*motion, limits_);
+    const std::string reason = late(Nanos(now.ns - cmd->sent.ns), steady);
+    Limits limits = limits_;
+    if (!reason.empty()) {
+      // A vehicle that turns on the spot keeps the ratio of turn to speed.
+      limits.max_angular_rps *= degrade_.linear_mps / limits.max_linear_mps;
+      limits.max_linear_mps = degrade_.linear_mps;
+    }
+    out.motion = limited(*motion, limits);
+    const bool changed = reason.empty() != limit_reason_.empty();
+    limit_reason_ = reason;
+    if (changed) {
+      out.state = state(true, "");
+      out.event = reason.empty() ? "speed limit lifted" : reason;
+    }
     return out;
   }
   const Reject reject = std::get<Reject>(result);

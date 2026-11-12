@@ -72,6 +72,13 @@ vehicle sets `vehicle.min_turn_radius_m`: it cannot turn on the spot, so the yaw
 `|linear| / radius` and is zero at standstill. The default is the Hunter 2.0; a vehicle that turns
 on the spot sets 0.
 
+Before the watchdog stops the vehicle, a late link slows it. While the teleop tier's link reports
+from `teleop_video` show the video more than `degrade.video_delay_ms` above its usual delay, or a
+command arrives more than `degrade.command_age_ms` after it was sent, accepted commands are capped
+at `degrade.linear_mps` (the yaw rate in proportion). The cap is lifted once neither was late for
+`degrade.hold_ms`. The arm state carries the reason (`speed limited: video 230 ms late`), and the
+operator shows it in the top bar. Without video reports only the command age counts.
+
 Arm, disarm, e-stop requests and rejected commands (once per reason) go to `~/output/events`
 (`std_msgs/String`). Every `link.ping_ms` it times its round trip to the server
 (`<prefix>/server/ping`) and sends it on the `hop` key, so the operator can tell which hop is slow.

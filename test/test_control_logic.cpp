@@ -17,11 +17,15 @@ namespace
 
 constexpr std::int64_t kMs = 1'000'000;
 
+using std::chrono::milliseconds;
+
 constexpr teleop_epoch::Limits kAnyTurn{2.0, 1.0, 0.0};
+constexpr teleop_epoch::Degrade kDegrade{
+  milliseconds(150), milliseconds(150), milliseconds(500), milliseconds(1000), 0.5};
 
 ControlLogic logic(teleop_epoch::Limits limits = kAnyTurn)
 {
-  return ControlLogic("r01", std::chrono::milliseconds(250), std::chrono::milliseconds(50), limits);
+  return ControlLogic("r01", milliseconds(250), milliseconds(50), limits, kDegrade);
 }
 
 std::vector<std::uint8_t> drive(std::uint64_t seq, double linear, double angular)
@@ -153,6 +157,49 @@ TEST(ControlLogic, RecordsARejectionOncePerReason)
   ASSERT_TRUE(out.event);
   EXPECT_EQ(*out.event, "motion rejected: not armed");
   EXPECT_FALSE(c.on_motion(drive(2, 0.1, 0.0), UnixNs{1000 * kMs}, SteadyNs{0}).event);
+}
+
+TEST(ControlLogic, LateVideoLimitsTheSpeedUntilItWasOnTimeForTheHold)
+{
+  auto c = armed();
+  c.on_video_delay(milliseconds(200), SteadyNs{0});
+  auto out = c.on_motion(drive(1, 1.5, 0.8), UnixNs{1000 * kMs}, SteadyNs{10 * kMs});
+  ASSERT_TRUE(out.motion && out.state && out.event);
+  EXPECT_EQ(out.motion->linear_mps, 0.5);
+  EXPECT_EQ(out.motion->angular_rps, 0.25);
+  EXPECT_TRUE(out.state->armed);
+  EXPECT_EQ(out.state->reason, "speed limited: video 200 ms late");
+  EXPECT_EQ(*out.event, out.state->reason);
+
+  c.on_video_delay(milliseconds(10), SteadyNs{100 * kMs});
+  out = c.on_motion(drive(2, 1.5, 0.0), UnixNs{1000 * kMs}, SteadyNs{500 * kMs});
+  ASSERT_TRUE(out.motion);
+  EXPECT_EQ(out.motion->linear_mps, 0.5);
+  EXPECT_FALSE(out.state);
+  out = c.on_motion(drive(3, 1.5, 0.0), UnixNs{1000 * kMs}, SteadyNs{1100 * kMs});
+  ASSERT_TRUE(out.motion && out.state && out.event);
+  EXPECT_EQ(out.motion->linear_mps, 1.5);
+  EXPECT_EQ(out.state->reason, "");
+  EXPECT_EQ(*out.event, "speed limit lifted");
+}
+
+TEST(ControlLogic, ALateCommandLimitsTheSpeed)
+{
+  auto c = armed();
+  const auto out = c.on_motion(drive(1, 1.5, 0.0), UnixNs{1180 * kMs}, SteadyNs{0});
+  ASSERT_TRUE(out.motion && out.state);
+  EXPECT_EQ(out.motion->linear_mps, 0.5);
+  EXPECT_EQ(out.state->reason, "speed limited: command 180 ms late");
+}
+
+TEST(ControlLogic, AnOldVideoReportCountsAsNone)
+{
+  auto c = armed();
+  c.on_video_delay(milliseconds(300), SteadyNs{0});
+  const auto out = c.on_motion(drive(1, 1.5, 0.0), UnixNs{1000 * kMs}, SteadyNs{600 * kMs});
+  ASSERT_TRUE(out.motion);
+  EXPECT_EQ(out.motion->linear_mps, 1.5);
+  EXPECT_FALSE(out.state);
 }
 
 TEST(Messages, HopRoundTrips)
