@@ -160,6 +160,7 @@ impl Link {
 
         let (s, st, p) = (session.clone(), status.clone(), prefix.to_string());
         let gaps = Mutex::new(Gaps { next: None, awaiting: true, last_request: None });
+        let video_pieces = Mutex::new(wire::Reassembler::default());
         let window: Mutex<VecDeque<(Instant, i64)>> = Mutex::new(VecDeque::new());
         subs.push(
             session
@@ -167,6 +168,7 @@ impl Link {
                 .callback(move |sample: Sample| {
                     let Some(h) = sample.attachment().and_then(|a| wire::decode_header(&a.to_bytes())) else { return };
                     control_put(&s, format!("{p}/teleop/ack"), wire::encode_ack(h.seq, mono_ns(start)));
+                    let Some(bytes) = video_pieces.lock().unwrap().add(&h, sample.payload().to_bytes().to_vec()) else { return };
                     let (lost, request) = gaps.lock().unwrap().arrival(h.stream_seq, h.keyframe);
                     if request {
                         control_put(&s, format!("{p}/teleop/keyframe"), VIDEO_STREAM.as_bytes().to_vec());
@@ -180,7 +182,6 @@ impl Link {
                         }
                         raw - w.iter().map(|(_, d)| *d).min().unwrap_or(raw)
                     };
-                    let bytes = sample.payload().to_bytes();
                     {
                         let mut st = st.lock().unwrap();
                         st.video_frames += 1;
@@ -199,6 +200,7 @@ impl Link {
         );
 
         let (s, st, p) = (session.clone(), status.clone(), prefix.to_string());
+        let monitor_pieces: Mutex<BTreeMap<String, wire::Reassembler>> = Mutex::new(BTreeMap::new());
         subs.push(
             session
                 .declare_subscriber(format!("{prefix}/monitor/data/*"))
@@ -208,7 +210,8 @@ impl Link {
                         control_put(&s, format!("{p}/monitor/ack"), wire::encode_ack(h.seq, mono_ns(start)));
                     }
                     let name = sample.key_expr().as_str().rsplit('/').next().unwrap_or("").to_string();
-                    let raw = sample.payload().to_bytes();
+                    let piece = sample.payload().to_bytes().to_vec();
+                    let Some(raw) = monitor_pieces.lock().unwrap().entry(name.clone()).or_default().add(&h, piece) else { return };
                     let cdr = zstd::decode_all(&raw[..]).ok();
                     let mut st = st.lock().unwrap();
                     let entry = st.streams.entry(name).or_default();

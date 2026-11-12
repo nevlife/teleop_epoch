@@ -8,6 +8,9 @@
       # How often the Uplink reports to the link manager, and how long its budget stays valid
       # before the own controller (rate.*) takes over.
       report_ms: 100
+      # Larger items go out in pieces of this size, paced by the budget, so one point cloud
+      # never puts more than this into the link's queue at once.
+      chunk_bytes: 4096
       budget_expires_ms: 500
       tick_ms: 5
       burst_ms: 100

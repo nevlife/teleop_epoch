@@ -8,14 +8,71 @@ pub struct Header {
     /// The vehicle's CLOCK_MONOTONIC: comparable with this host's only on the same host.
     pub sent_ns: i64,
     pub keyframe: bool,
+    pub chunk: u16,
+    pub chunks: u16,
 }
 
 fn u64_at(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
 
+fn u16_at(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
 pub fn decode_header(b: &[u8]) -> Option<Header> {
-    (b.len() == 25).then(|| Header { seq: u64_at(b, 0), stream_seq: u64_at(b, 8), sent_ns: u64_at(b, 16) as i64, keyframe: b[24] != 0 })
+    if b.len() != 29 {
+        return None;
+    }
+    let h = Header {
+        seq: u64_at(b, 0),
+        stream_seq: u64_at(b, 8),
+        sent_ns: u64_at(b, 16) as i64,
+        keyframe: b[24] != 0,
+        chunk: u16_at(b, 25),
+        chunks: u16_at(b, 27),
+    };
+    (h.chunks > 0 && h.chunk < h.chunks).then_some(h)
+}
+
+/// One stream's pieces back into items (tierlink `Reassembler`): a newer item drops an unfinished
+/// older one, and a late piece of an older item is ignored.
+#[derive(Default)]
+pub struct Reassembler {
+    newest: Option<u64>,
+    pieces: Vec<Option<Vec<u8>>>,
+    received: usize,
+    done: bool,
+}
+
+impl Reassembler {
+    pub fn add(&mut self, h: &Header, piece: Vec<u8>) -> Option<Vec<u8>> {
+        if self.newest.is_some_and(|n| h.stream_seq < n) {
+            return None;
+        }
+        if h.chunks == 1 {
+            self.newest = Some(h.stream_seq);
+            self.done = true;
+            return Some(piece);
+        }
+        if self.newest != Some(h.stream_seq) || self.pieces.len() != h.chunks as usize {
+            self.newest = Some(h.stream_seq);
+            self.pieces = vec![None; h.chunks as usize];
+            self.received = 0;
+            self.done = false;
+        }
+        let slot = &mut self.pieces[h.chunk as usize];
+        if self.done || slot.is_some() {
+            return None;
+        }
+        *slot = Some(piece);
+        self.received += 1;
+        if self.received < self.pieces.len() {
+            return None;
+        }
+        self.done = true;
+        Some(std::mem::take(&mut self.pieces).into_iter().flatten().flatten().collect())
+    }
 }
 
 pub fn encode_ack(seq: u64, received_ns: u64) -> Vec<u8> {
@@ -292,8 +349,14 @@ mod tests {
         b.extend_from_slice(&9u64.to_le_bytes());
         b.extend_from_slice(&5u64.to_le_bytes());
         b.push(1);
+        b.extend_from_slice(&0u16.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
         let h = decode_header(&b).unwrap();
-        assert!(h.seq == 3 && h.stream_seq == 9 && h.keyframe);
+        assert!(h.seq == 3 && h.stream_seq == 9 && h.keyframe && h.chunks == 2);
+        let mut r = Reassembler::default();
+        assert!(r.add(&h, vec![1]).is_none());
+        let second = Header { chunk: 1, ..h };
+        assert_eq!(r.add(&second, vec![2]), Some(vec![1, 2]));
         assert_eq!(encode_ack(3, 4)[8], 4);
     }
 
