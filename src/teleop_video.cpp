@@ -61,6 +61,7 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
     tierlink::kShortQueue)))
 {
   const auto aimd = aimd_config(*this);
+  budget_ = std::make_shared<tierlink::BudgetSlot>();
   tierlink::StreamSpec video{kStream, tierlink::Tier::Teleop, tierlink::Delivery::Frame, true, 1};
   video.max_delay = milliseconds(declare_parameter<int>("encoder.max_delay_ms"));
   uplink_ = std::make_unique<tierlink::Uplink>(
@@ -71,17 +72,17 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
       {video},
       milliseconds(declare_parameter<int>("link.tick_ms")),
       milliseconds(declare_parameter<int>("link.burst_ms")),
-      milliseconds(declare_parameter<int>("link.delay_window_ms"))},
-    std::make_unique<tierlink::Aimd>(aimd));
+      milliseconds(declare_parameter<int>("link.delay_window_ms")),
+      milliseconds(declare_parameter<int>("link.report_ms"))},
+    std::make_unique<tierlink::Budgeted>(
+      budget_, std::make_unique<tierlink::Aimd>(aimd),
+      milliseconds(declare_parameter<int>("link.budget_expires_ms"))));
   stream_ = *uplink_->stream_id(kStream);
   alive_.emplace(session_.liveliness_declare_token(
     zenoh::KeyExpr(tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_video"))));
-  policy_ = tierlink::TierPolicy{
-    declare_parameter<double>("tier.monitor_share"),
-    milliseconds(declare_parameter<int>("tier.monitor_stop_above_ms"))};
-  allowance_pub_ = std::make_unique<tierlink::ControlPublisher>(
-    session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Monitor,
-    tierlink::kAllowanceName);
+  budget_sub_.emplace(
+    session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Teleop, budget_);
+  encoded_pub_ = create_publisher<sensor_msgs::msg::CompressedImage>("~/output/encoded", 10);
   encoder_ = std::make_unique<H265Encoder>(
     EncoderConfig{
       encoder_kind(declare_parameter<std::string>("encoder.element")),
@@ -89,6 +90,13 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
       static_cast<std::uint32_t>(fps_),
       static_cast<std::uint32_t>(aimd.start_bps * budget_share_ / 1000)},
     [this](std::vector<std::uint8_t> bytes, bool keyframe) {
+      if (encoded_pub_->get_subscription_count() > 0) {
+        sensor_msgs::msg::CompressedImage msg;
+        msg.header.stamp = now();
+        msg.format = "h265";
+        msg.data = bytes;
+        encoded_pub_->publish(std::move(msg));
+      }
       uplink_->push(stream_, std::move(bytes), keyframe);
     });
   image_sub_ = std::make_unique<flux_wrapper::Subscription<sensor_msgs::msg::Image>>(
@@ -114,6 +122,11 @@ void TeleopVideo::on_image(const flux_wrapper::View<sensor_msgs::msg::Image> & i
 
 void TeleopVideo::on_rate_timer()
 {
+  const bool subscribed = encoded_pub_->get_subscription_count() > 0;
+  if (subscribed && !encoded_subscribed_) {
+    encoder_->force_keyframe();
+  }
+  encoded_subscribed_ = subscribed;
   const auto [decision, feedback] = uplink_->status();
   if (!decision) {
     return;
@@ -121,8 +134,6 @@ void TeleopVideo::on_rate_timer()
   const auto kbps =
     static_cast<std::uint32_t>(static_cast<double>(decision->target_bps) * budget_share_ / 1000);
   encoder_->set_bitrate(kbps);
-  allowance_pub_->send(tierlink::encode_bps(
-    policy_.monitor_allowance(*decision, std::uint64_t{kbps} * 1000, feedback)));
   RCLCPP_INFO_THROTTLE(
     get_logger(), *get_clock(), 1000,
     "encoder %u kbit/s, queue %ld ms, stall %ld ms, %lu B in flight", kbps,

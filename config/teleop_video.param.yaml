@@ -3,8 +3,12 @@
     link:
       # Key prefix of this vehicle on the server, e.g. scv/<robot id>.
       prefix: "scv/r01"
-      # The server's Zenoh router. TCP: the school network has no UDP.
+      # The vehicle's router, tierlink_edge on this host; it holds the links to the server.
       connect: ["tcp/127.0.0.1:7447"]
+      # How often the Uplink reports to the link manager, and how long its budget stays valid
+      # before the own controller (rate.*) takes over.
+      report_ms: 100
+      budget_expires_ms: 500
       tick_ms: 5
       burst_ms: 100
       delay_window_ms: 10000
@@ -21,11 +25,6 @@
       # P-frames large and leaves the pacer in debt, so a single-frame slot dropped the next frame
       # each time and two of three frames became keyframes on a 500 kbit/s budget.
       max_delay_ms: 250
-    tier:
-      # While video runs, monitoring may use this part of the link budget, and nothing once the
-      # queue delay passes monitor_stop_above_ms (teleop is cut only above rate.congested_above_ms).
-      monitor_share: 0.1
-      monitor_stop_above_ms: 50
     rate:
       # Start low: the real tether uplink ranged 0.3 to 1.8 Mbit/s per second on one day.
       start_kbps: 500

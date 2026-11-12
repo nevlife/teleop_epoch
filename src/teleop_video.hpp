@@ -9,6 +9,7 @@
 #include <tierlink/control.hpp>
 #include <tierlink/zenoh_link.hpp>
 
+#include <sensor_msgs/msg/compressed_image.hpp>
 #include <sensor_msgs/msg/image.hpp>
 
 #include <cstddef>
@@ -18,9 +19,8 @@
 namespace teleop_epoch
 {
 
-// The operator's front camera: thinned to the target rate, encoded to H.265 at the bitrate the
-// link controller allows, and sent on the teleop tier. It owns the link controller, so it also
-// publishes the budget the monitoring agent may use.
+// The operator's front camera: thinned to the target rate, encoded to H.265 at the bitrate of the
+// link manager's teleop budget (its own controller without one), and sent on the teleop tier.
 class TeleopVideo : public rclcpp::Node
 {
 public:
@@ -37,8 +37,12 @@ private:
   std::unique_ptr<tierlink::Uplink> uplink_;
   std::optional<zenoh::LivelinessToken> alive_;
   std::size_t stream_;
-  tierlink::TierPolicy policy_;
-  std::unique_ptr<tierlink::ControlPublisher> allowance_pub_;
+  std::shared_ptr<tierlink::BudgetSlot> budget_;
+  std::optional<tierlink::BudgetSubscriber> budget_sub_;
+  // The encoded stream for the blackbox, published only while something subscribes. The encoder
+  // makes no periodic keyframe, so a new subscriber gets one forced.
+  rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr encoded_pub_;
+  bool encoded_subscribed_ = false;
   // Declared after the uplink: it calls the uplink from GStreamer's thread, so it goes first.
   std::unique_ptr<H265Encoder> encoder_;
 
