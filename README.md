@@ -8,16 +8,16 @@ vehicle follows a motion command only for the epoch it armed, in increasing sequ
 command's validity window, and a watchdog trip disarms it until a newer epoch arrives. A command
 that a network queue releases late can therefore never move the vehicle again.
 
-| File | Role |
-| --- | --- |
-| `src/guard.hpp` | The command gate: sessions, epochs, sequence, validity, watchdog, dead-man |
-| `src/messages.hpp` | Arm request, motion command, stop command and arm state on the wire |
-| `src/control_logic.hpp` | Control messages through the guard, into velocity commands and arm states |
-| `src/h265_encoder.hpp` | GStreamer H.265 encoder: scales to a width, no periodic keyframe, bitrate and keyframes on request |
-| `src/frame_gate.hpp` | Thins the camera to the target rate |
-| `src/teleop_video.hpp` | Component `teleop_epoch::TeleopVideo`: camera over flux, encoder, tierlink teleop tier |
-| `src/teleop_control.hpp` | Component `teleop_epoch::TeleopControl`: operator commands, guard, velocity command |
-| `src/teleop_operator_main.cpp` | `teleop_operator`, a debugging operator without video |
+| File                           | Role                                                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `src/guard.hpp`                | The command gate: sessions, epochs, sequence, validity, watchdog, dead-man                         |
+| `src/messages.hpp`             | Arm request, motion command, stop command and arm state on the wire                                |
+| `src/control_logic.hpp`        | Control messages through the guard, into velocity commands and arm states                          |
+| `src/h265_encoder.hpp`         | GStreamer H.265 encoder: scales to a width, no periodic keyframe, bitrate and keyframes on request |
+| `src/frame_gate.hpp`           | Thins the camera to the target rate                                                                |
+| `src/teleop_video.hpp`         | Component `teleop_epoch::TeleopVideo`: camera over flux, encoder, tierlink teleop tier             |
+| `src/teleop_control.hpp`       | Component `teleop_epoch::TeleopControl`: operator commands, guard, velocity command                |
+| `src/teleop_operator_main.cpp` | `teleop_operator`, a debugging operator without video                                              |
 
 ## Running
 
@@ -38,11 +38,11 @@ encoder bitrate follows the link controller (`Aimd`) every `encoder.rate_update_
 is forced when the stream dropped a frame or the receiver asked for one; otherwise only the first
 frame is a keyframe. A frame that waited longer than `encoder.max_delay_ms` is dropped.
 
-| `encoder.element` | Host |
-| --- | --- |
-| `nvcudah265enc` | NVIDIA GPU. It changes the bitrate without a keyframe; the older `nvh265enc` and `x265enc` start a new GOP on every change |
-| `nvv4l2h265enc` | Jetson AGX Orin, Orin NX. Not yet run on a Jetson |
-| `x265enc` | CPU, for Jetson Orin Nano (no hardware encoder) and tests |
+| `encoder.element` | Host                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `nvcudah265enc`   | NVIDIA GPU. It changes the bitrate without a keyframe; the older `nvh265enc` and `x265enc` start a new GOP on every change |
+| `nvv4l2h265enc`   | Jetson AGX Orin, Orin NX. Not yet run on a Jetson                                                                          |
+| `x265enc`         | CPU, for Jetson Orin Nano (no hardware encoder) and tests                                                                  |
 
 A bitrate change under a tenth is not passed to the encoder, so `x265enc` keeps its GOP.
 

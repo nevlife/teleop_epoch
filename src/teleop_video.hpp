@@ -1,5 +1,5 @@
-#ifndef TELEOP_EPOCH__TELEOP_VIDEO_HPP_
-#define TELEOP_EPOCH__TELEOP_VIDEO_HPP_
+#ifndef TELEOP_VIDEO_HPP_
+#define TELEOP_VIDEO_HPP_
 
 #include "frame_gate.hpp"
 #include "h265_encoder.hpp"
@@ -48,4 +48,4 @@ private:
 
 }  // namespace teleop_epoch
 
-#endif  // TELEOP_EPOCH__TELEOP_VIDEO_HPP_
+#endif  // TELEOP_VIDEO_HPP_

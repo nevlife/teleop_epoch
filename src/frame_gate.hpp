@@ -1,5 +1,5 @@
-#ifndef TELEOP_EPOCH__FRAME_GATE_HPP_
-#define TELEOP_EPOCH__FRAME_GATE_HPP_
+#ifndef FRAME_GATE_HPP_
+#define FRAME_GATE_HPP_
 
 #include <algorithm>
 #include <chrono>
@@ -31,4 +31,4 @@ private:
 
 }  // namespace teleop_epoch
 
-#endif  // TELEOP_EPOCH__FRAME_GATE_HPP_
+#endif  // FRAME_GATE_HPP_

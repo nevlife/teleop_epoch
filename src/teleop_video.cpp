@@ -3,6 +3,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include <chrono>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -55,11 +56,9 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
   budget_share_(declare_parameter<double>("encoder.budget_share")),
   fps_(declare_parameter<int>("encoder.fps")),
   gate_(nanoseconds(std::chrono::seconds(1)) / fps_),
-  session_(
-    zenoh::Session::open(
-      tierlink::make_config(
-        "client", declare_parameter<std::vector<std::string>>("link.connect"), {},
-        tierlink::kShortQueue)))
+  session_(zenoh::Session::open(tierlink::make_config(
+    "client", declare_parameter<std::vector<std::string>>("link.connect"), {},
+    tierlink::kShortQueue)))
 {
   const auto aimd = aimd_config(*this);
   tierlink::StreamSpec video{kStream, tierlink::Tier::Teleop, tierlink::Delivery::Frame, true, 1};
@@ -122,9 +121,8 @@ void TeleopVideo::on_rate_timer()
   const auto kbps =
     static_cast<std::uint32_t>(static_cast<double>(decision->target_bps) * budget_share_ / 1000);
   encoder_->set_bitrate(kbps);
-  allowance_pub_->send(
-    tierlink::encode_bps(
-      policy_.monitor_allowance(*decision, std::uint64_t{kbps} * 1000, feedback)));
+  allowance_pub_->send(tierlink::encode_bps(
+    policy_.monitor_allowance(*decision, std::uint64_t{kbps} * 1000, feedback)));
   RCLCPP_INFO_THROTTLE(
     get_logger(), *get_clock(), 1000,
     "encoder %u kbit/s, queue %ld ms, stall %ld ms, %lu B in flight", kbps,

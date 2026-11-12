@@ -6,7 +6,6 @@
 #include <limits>
 #include <variant>
 
-using namespace std::chrono_literals;
 using teleop_epoch::ArmError;
 using teleop_epoch::Guard;
 using teleop_epoch::Motion;
@@ -22,13 +21,14 @@ constexpr std::int64_t kMs = 1'000'000;
 
 Guard guard()
 {
-  return Guard("rover-01", 250ms, 50ms);
+  return Guard("rover-01", std::chrono::milliseconds(250), std::chrono::milliseconds(50));
 }
 
 MotionCommand command(std::uint64_t sequence, std::int64_t sent_ms)
 {
-  return MotionCommand{"rover-01", "session-a", 10,  sequence, UnixNs{sent_ms * kMs},
-                       200ms,      0.5,         0.2, true};
+  return MotionCommand{
+    "rover-01", "session-a", 10,  sequence, UnixNs{sent_ms * kMs}, std::chrono::milliseconds(200),
+    0.5,        0.2,         true};
 }
 
 std::optional<Reject> rejected(const std::variant<Motion, Reject> & r)
@@ -64,7 +64,7 @@ TEST(Guard, RejectsExpiredFutureAndInvalidCommands)
   nan.linear_mps = std::numeric_limits<double>::quiet_NaN();
   EXPECT_EQ(rejected(g.accept(nan, UnixNs{1300 * kMs}, SteadyNs{30})), Reject::InvalidValue);
   auto long_validity = command(4, 1300);
-  long_validity.valid_for = 1500ms;
+  long_validity.valid_for = std::chrono::milliseconds(1500);
   EXPECT_EQ(
     rejected(g.accept(long_validity, UnixNs{1300 * kMs}, SteadyNs{40})), Reject::InvalidValue);
 }

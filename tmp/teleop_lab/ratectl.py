@@ -1,4 +1,5 @@
 """Encoder bitrate control: multiplicative decrease on congestion, additive increase when clear."""
+
 import time
 
 

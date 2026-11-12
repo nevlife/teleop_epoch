@@ -1,5 +1,5 @@
-#ifndef TELEOP_EPOCH__H265_ENCODER_HPP_
-#define TELEOP_EPOCH__H265_ENCODER_HPP_
+#ifndef H265_ENCODER_HPP_
+#define H265_ENCODER_HPP_
 
 #include <gst/gst.h>
 
@@ -73,4 +73,4 @@ private:
 
 }  // namespace teleop_epoch
 
-#endif  // TELEOP_EPOCH__H265_ENCODER_HPP_
+#endif  // H265_ENCODER_HPP_

@@ -8,7 +8,6 @@
 #include <thread>
 #include <vector>
 
-using namespace std::chrono_literals;
 using teleop_epoch::EncoderKind;
 using teleop_epoch::H265Encoder;
 
@@ -24,7 +23,7 @@ struct Collected
   bool wait_for(std::size_t n)
   {
     std::unique_lock<std::mutex> lock(mutex);
-    return cv.wait_for(lock, 10s, [&] { return keyframes.size() >= n; });
+    return cv.wait_for(lock, std::chrono::seconds(10), [&] { return keyframes.size() >= n; });
   }
 };
 

@@ -1,7 +1,9 @@
 #include "messages.hpp"
 
 #include <cstring>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace teleop_epoch
 {

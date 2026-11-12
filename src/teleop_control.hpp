@@ -1,5 +1,5 @@
-#ifndef TELEOP_EPOCH__TELEOP_CONTROL_HPP_
-#define TELEOP_EPOCH__TELEOP_CONTROL_HPP_
+#ifndef TELEOP_CONTROL_HPP_
+#define TELEOP_CONTROL_HPP_
 
 #include "control_logic.hpp"
 
@@ -46,4 +46,4 @@ private:
 
 }  // namespace teleop_epoch
 
-#endif  // TELEOP_EPOCH__TELEOP_CONTROL_HPP_
+#endif  // TELEOP_CONTROL_HPP_

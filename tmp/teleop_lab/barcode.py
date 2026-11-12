@@ -1,4 +1,5 @@
 """Frame index stamped into the luma plane, so any transport and decoder can be measured alike."""
+
 import numpy as np
 
 BLOCK = 16
@@ -13,7 +14,7 @@ def stamp(y_plane, width, index):
     word = (index & 0xFFFFFF) << 8 | _check(index & 0xFFFFFF)
     rows = y_plane[: BLOCK * width].reshape(BLOCK, width)
     for bit in range(BITS):
-        rows[:, bit * BLOCK:(bit + 1) * BLOCK] = 235 if word >> (BITS - 1 - bit) & 1 else 16
+        rows[:, bit * BLOCK : (bit + 1) * BLOCK] = 235 if word >> (BITS - 1 - bit) & 1 else 16
 
 
 def read(y_plane, width):

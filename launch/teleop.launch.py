@@ -36,7 +36,9 @@ def launch_setup(context):
     ]
     container = LaunchConfiguration('container').perform(context)
     if container:
-        return [LoadComposableNodes(target_container=container, composable_node_descriptions=nodes)]
+        return [
+            LoadComposableNodes(target_container=container, composable_node_descriptions=nodes)
+        ]
     return [
         ComposableNodeContainer(
             package='capa_ros',

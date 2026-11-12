@@ -1,5 +1,5 @@
-#ifndef TELEOP_EPOCH__GUARD_HPP_
-#define TELEOP_EPOCH__GUARD_HPP_
+#ifndef GUARD_HPP_
+#define GUARD_HPP_
 
 #include <chrono>
 #include <cstdint>
@@ -94,4 +94,4 @@ private:
 
 }  // namespace teleop_epoch
 
-#endif  // TELEOP_EPOCH__GUARD_HPP_
+#endif  // GUARD_HPP_

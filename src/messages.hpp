@@ -1,5 +1,5 @@
-#ifndef TELEOP_EPOCH__MESSAGES_HPP_
-#define TELEOP_EPOCH__MESSAGES_HPP_
+#ifndef MESSAGES_HPP_
+#define MESSAGES_HPP_
 
 #include "guard.hpp"
 
@@ -52,4 +52,4 @@ std::optional<ArmState> decode_state(const std::vector<std::uint8_t> & b);
 
 }  // namespace teleop_epoch
 
-#endif  // TELEOP_EPOCH__MESSAGES_HPP_
+#endif  // MESSAGES_HPP_

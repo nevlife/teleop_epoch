@@ -1,6 +1,7 @@
 """Serves the receiver's latest decoded frame over HTTP for watching from a browser on the LAN.
 The page polls /frame.jpg, so it survives receiver restarts and shows how old the picture is.
 Frames are converted only while a browser has asked recently, and only the newest one."""
+
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,27 +55,27 @@ class Viewer:
                 pass
 
             def do_GET(self):
-                if not self.path.startswith("/frame.jpg"):
-                    self.reply(200, "text/html", PAGE)
+                if not self.path.startswith('/frame.jpg'):
+                    self.reply(200, 'text/html', PAGE)
                     return
-                after = int(self.path.partition("after=")[2] or -1)
+                after = int(self.path.partition('after=')[2] or -1)
                 jpg, seq = viewer.next_jpeg(after)
                 if jpg is None:
-                    self.reply(204, "image/jpeg", b"")
+                    self.reply(204, 'image/jpeg', b'')
                     return
-                self.reply(200, "image/jpeg", jpg, {"X-Seq": str(seq)})
+                self.reply(200, 'image/jpeg', jpg, {'X-Seq': str(seq)})
 
             def reply(self, code, kind, body, headers=None):
                 self.send_response(code)
-                self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
                 for k, v in (headers or {}).items():
                     self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(body)
 
-        server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        server = ThreadingHTTPServer(('0.0.0.0', port), Handler)
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -83,7 +84,7 @@ class Viewer:
         if time.monotonic() - self.asked > 2:
             return
         with self.cond:
-            self.frame = (bytes(data[:stride * height * 3 // 2]), width, height, stride)
+            self.frame = (bytes(data[: stride * height * 3 // 2]), width, height, stride)
             self.seq += 1
             self.cond.notify_all()
 
@@ -96,6 +97,7 @@ class Viewer:
             data, width, height, stride = self.frame
             seq = self.seq
         nv12 = np.frombuffer(data, np.uint8).reshape(height * 3 // 2, stride)[:, :width]
-        ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(nv12, cv2.COLOR_YUV2BGR_NV12),
-                               [cv2.IMWRITE_JPEG_QUALITY, 80])
+        ok, jpg = cv2.imencode(
+            '.jpg', cv2.cvtColor(nv12, cv2.COLOR_YUV2BGR_NV12), [cv2.IMWRITE_JPEG_QUALITY, 80]
+        )
         return jpg.tobytes(), seq

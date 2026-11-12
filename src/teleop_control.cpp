@@ -34,15 +34,13 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
     declare_parameter<std::string>("robot_id"),
     milliseconds(declare_parameter<int>("guard.watchdog_ms")),
     milliseconds(declare_parameter<int>("guard.future_skew_ms"))),
-  session_(
-    zenoh::Session::open(
-      tierlink::make_config(
-        "client", declare_parameter<std::vector<std::string>>("link.connect"), {}, std::nullopt))),
+  session_(zenoh::Session::open(tierlink::make_config(
+    "client", declare_parameter<std::vector<std::string>>("link.connect"), {}, std::nullopt))),
   state_pub_(
     session_, declare_parameter<std::string>("link.prefix"), tierlink::Tier::Teleop, "state"),
   issuer_(session_, get_parameter("link.prefix").as_string()),
-  alive_(session_.liveliness_declare_token(
-    zenoh::KeyExpr(tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_control"))))
+  alive_(session_.liveliness_declare_token(zenoh::KeyExpr(
+    tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_control"))))
 {
   const std::string prefix = get_parameter("link.prefix").as_string();
   cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("~/output/cmd_vel", 1);

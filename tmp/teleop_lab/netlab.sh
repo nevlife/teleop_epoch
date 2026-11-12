@@ -5,7 +5,7 @@
 set -eu
 VEH_IP=10.77.0.1
 OP_IP=10.77.0.2
-dev_of() { case $1 in up) echo "veh veh0" ;; down) echo "op op0" ;; *) exit 2 ;; esac; }
+dev_of() { case $1 in up) echo "veh veh0" ;; down) echo "op op0" ;; *) exit 2 ;; esac }
 case $1 in
 up)
   ip netns add veh

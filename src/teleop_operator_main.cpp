@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <string>
 #include <thread>
+#include <vector>
 
 // A debugging operator without video: takes a session epoch from the server, arms the vehicle,
 // drives at a fixed speed for some seconds and stops, printing every arm state it receives.
@@ -63,11 +64,9 @@ int main(int argc, char ** argv)
   const auto end = steady_clock::now() + duration;
   for (std::uint64_t seq = 0; steady_clock::now() < end; ++seq) {
     const auto now = duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
-    motion.send(
-      teleop_epoch::encode(
-        teleop_epoch::MotionCommand{
-          robot, grant->session_id, grant->epoch, seq, teleop_epoch::UnixNs{now}, milliseconds(200),
-          speed, 0.0, true}));
+    motion.send(teleop_epoch::encode(teleop_epoch::MotionCommand{
+      robot, grant->session_id, grant->epoch, seq, teleop_epoch::UnixNs{now}, milliseconds(200),
+      speed, 0.0, true}));
     std::this_thread::sleep_for(milliseconds(50));
   }
   stop.send(
