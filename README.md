@@ -27,14 +27,15 @@ ros2 launch teleop_epoch teleop.launch.py input_image:=<camera topic> cmd_vel:=<
 
 Both components run in one `capa_component_container` unless `container:=` names a running one,
 because flux needs it. Parameters are in `config/teleop_video.param.yaml` and
-`config/teleop_control.param.yaml`. The server only routes: a Zenoh router that
-both the vehicle and the operator connect to.
+`config/teleop_control.param.yaml`. Both connect to `tierlink_edge` on the vehicle
+(tierlink), the vehicle's router and link manager, which holds the TCP and UDP links to the server.
 
 ### teleop_video
 
 Takes `~/input/image` (`sensor_msgs/Image` over flux), lets 15 frames per second through, encodes
 them at 640 pixels wide and sends each access unit as one item of the `front_cam` stream. The
-encoder bitrate follows the link controller (`Aimd`) every `encoder.rate_update_ms`. A keyframe
+encoder bitrate follows the teleop budget of the vehicle's link manager (`tierlink_edge`) every
+`encoder.rate_update_ms`, and its own controller (`Aimd`) while no budget arrives. A keyframe
 is forced when the stream dropped a frame or the receiver asked for one; otherwise only the first
 frame is a keyframe. A frame that waited longer than `encoder.max_delay_ms` is dropped.
 
@@ -46,9 +47,13 @@ frame is a keyframe. A frame that waited longer than `encoder.max_delay_ms` is d
 
 A bitrate change under a tenth is not passed to the encoder, so `x265enc` keeps its GOP.
 
+While something subscribes to `~/output/encoded` (`sensor_msgs/CompressedImage`, format `h265`),
+every access unit is also published there, for the blackbox; a new subscriber gets a keyframe.
+
 ### teleop_control
 
-Listens on the teleop control keys `arm`, `motion` and `stop`, and answers on `state`. An arm
+Listens on the teleop control keys `arm`, `motion`, `stop`, `estop` and `estop_reset`, and answers
+on `state`. An arm
 request needs a session epoch above every one armed before; the operator takes one from
 `teleop_control`, which answers on `<prefix>/teleop/session`. While the armed session is inside
 its watchdog, an arm from another session is refused
@@ -56,6 +61,20 @@ its watchdog, an arm from another session is refused
 authenticates an operator. Accepted motion commands go out on `~/output/cmd_vel` (`geometry_msgs/Twist`). A remote
 stop, an empty message on `~/input/stop`, or the watchdog disarm and publish one zero command, so
 the vehicle halts without waiting for the base's own timeout.
+
+`estop` disarms the same way and publishes `~/output/estop`; `estop_reset` publishes
+`~/output/estop_reset`. Both are `std_msgs/Empty` and honored from any session. The vehicle's mux
+latches the e-stop and releases it only on the reset, so a cause that clears by itself does not
+move the vehicle again.
+
+Accepted commands are clamped to `vehicle.max_linear_mps` and `vehicle.max_angular_rps`. A car-like
+vehicle sets `vehicle.min_turn_radius_m`: it cannot turn on the spot, so the yaw rate is capped at
+`|linear| / radius` and is zero at standstill. The default is the Hunter 2.0; a vehicle that turns
+on the spot sets 0.
+
+Arm, disarm, e-stop requests and rejected commands (once per reason) go to `~/output/events`
+(`std_msgs/String`). Every `link.ping_ms` it times its round trip to the server
+(`<prefix>/server/ping`) and sends it on the `hop` key, so the operator can tell which hop is slow.
 
 ```bash
 teleop_operator tcp/<server>:7447 scv/r01 r01 0.3 3   # arm, drive at 0.3 m/s for 3 s, stop
@@ -70,6 +89,15 @@ colcon test-result --test-result-base build/teleop_epoch
 ```
 
 The NVENC encoder test is skipped on a host without `nvcudah265enc`.
+
+## Operator
+
+`operator/` is a desktop operator prototype in Rust (`cargo run --release -- --connect
+tcp/<server>:7447 --prefix scv/r01 --robot r01`). It shows the front camera, the vehicle's state
+and the link, and sends the drive input (hold Space with W/S/A/D, or RB with the sticks), arm, stop,
+e-stop, e-stop reset and the mux mode (a `cmd_mode` command through fleet_telemetry). The dead-man
+counts as released while no frame arrived for 500 ms. The link panel shows half the round trip
+from the vehicle to the server and from the server to the operator.
 
 `tmp/teleop_lab` holds the earlier transport experiments (TCP, UDP, RTP over netem and a phone
 tether) and their results.

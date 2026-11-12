@@ -130,6 +130,13 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The vehicle's round trip to the server in nanoseconds (`encode_hop`).
+pub fn decode_hop(b: &[u8]) -> Option<u64> {
+    let mut r = Reader::new(b, MESSAGE_VERSION);
+    let rtt = r.u64();
+    r.done().then_some(rtt)
+}
+
 pub fn decode_state(b: &[u8]) -> Option<ArmState> {
     let mut r = Reader::new(b, MESSAGE_VERSION);
     let _robot = r.str16();
@@ -236,6 +243,30 @@ pub fn navsatfix(b: &[u8]) -> Option<(f64, f64)> {
     Some((c.f64()?, c.f64()?))
 }
 
+/// hunter_mux_msgs/msg/CmdMode in CDR: the source hunter_mux selects (1 navigation, 2 remote).
+pub fn cmd_mode_cdr(mode: i8) -> Vec<u8> {
+    vec![0, 1, 0, 0, mode as u8]
+}
+
+#[derive(Clone, Copy)]
+pub struct MuxStatus {
+    pub mode: i8,
+    pub source: i8,
+    pub remote_allowed: bool,
+}
+
+/// hunter_mux_msgs/msg/MuxStatus: mode, cmd_source, remote_status and three activity flags.
+pub fn mux_status(b: &[u8]) -> Option<MuxStatus> {
+    let f = b.get(4..10)?;
+    (b[1] == 1).then(|| MuxStatus { mode: f[0] as i8, source: f[1] as i8, remote_allowed: f[2] != 0 })
+}
+
+/// is_estop of hunter_mux_msgs/msg/EStopStatus: true while the e-stop is latched.
+pub fn estop_latched(b: &[u8]) -> Option<bool> {
+    let f = b.get(4..7)?;
+    (b[1] == 1).then_some(f[0] != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,5 +295,17 @@ mod tests {
         let h = decode_header(&b).unwrap();
         assert!(h.seq == 3 && h.stream_seq == 9 && h.keyframe);
         assert_eq!(encode_ack(3, 4)[8], 4);
+    }
+
+    #[test]
+    fn hop_and_mux_layouts() {
+        let mut b = vec![1u8];
+        b.extend_from_slice(&42_000_000u64.to_le_bytes());
+        assert_eq!(decode_hop(&b), Some(42_000_000));
+        assert!(decode_hop(&b[..8]).is_none());
+        let s = mux_status(&[0, 1, 0, 0, 2, 1, 1, 0, 1, 1]).unwrap();
+        assert!(s.mode == 2 && s.source == 1 && s.remote_allowed);
+        assert_eq!(estop_latched(&[0, 1, 0, 0, 1, 0, 0]), Some(true));
+        assert!(estop_latched(&[0, 1, 0, 0, 1]).is_none());
     }
 }

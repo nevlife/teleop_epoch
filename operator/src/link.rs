@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use zenoh::qos::{CongestionControl, Priority};
+use zenoh::qos::{CongestionControl, Priority, Reliability};
 use zenoh::sample::{Sample, SampleKind};
 use zenoh::{Session, Wait};
 
@@ -62,6 +62,12 @@ pub struct Status {
     /// Vehicle processes whose liveliness token the router shows: <prefix>/alive/<name>.
     pub alive: BTreeSet<String>,
     pub last_sent: (f64, f64, bool),
+    /// Round trips to the server: the vehicle's (from its hop key) and this client's, with when
+    /// each was measured.
+    pub vehicle_rtt: Option<(Duration, Instant)>,
+    pub operator_rtt: Option<(Duration, Instant)>,
+    pub mux: Option<wire::MuxStatus>,
+    pub estop_latched: Option<bool>,
 }
 
 // The first frame after joining needs a keyframe too: the encoder's GOP never ends.
@@ -113,11 +119,30 @@ fn control_put(session: &Session, key: String, payload: Vec<u8>) {
         .wait();
 }
 
+// Motion commands repeat every 20 ms and the vehicle drops late ones by sequence, so a lost one is
+// replaced by the next: best effort takes the UDP link and never waits for a retransmission.
+fn motion_put(session: &Session, key: String, payload: Vec<u8>) {
+    let _ = session
+        .put(key, payload)
+        .congestion_control(CongestionControl::Drop)
+        .priority(Priority::InteractiveHigh)
+        .reliability(Reliability::BestEffort)
+        .express(true)
+        .wait();
+}
+
 fn config(connect: &[String]) -> anyhow::Result<zenoh::Config> {
     let mut c = zenoh::Config::default();
     let set = |c: &mut zenoh::Config, k: &str, v: String| c.insert_json5(k, &v).map_err(|e| anyhow::anyhow!("{k}: {e}"));
-    set(&mut c, "mode", "\"client\"".into())?;
+    // A router opens every endpoint, so `tcp/...?rel=1` and `udp/...?rel=0` form one transport:
+    // reliable messages take TCP and best-effort ones (video, motion) UDP. A client would use
+    // only the first endpoint that connects.
+    set(&mut c, "mode", "\"router\"".into())?;
     set(&mut c, "connect/endpoints", format!("{connect:?}"))?;
+    set(&mut c, "listen/endpoints", "[]".into())?;
+    set(&mut c, "transport/unicast/max_links", "4".into())?;
+    // One UDP datagram per packet: a fragmented datagram is lost with any of its fragments.
+    set(&mut c, "transport/link/tx/batch_size", "1400".into())?;
     set(&mut c, "scouting/multicast/enabled", "false".into())?;
     set(&mut c, "scouting/gossip/enabled", "false".into())?;
     // As tierlink's make_config: a silent link counts as lost after one second.
@@ -195,6 +220,8 @@ impl Link {
                         match msg_type.as_str() {
                             "nav_msgs/msg/Odometry" => st.speed_mps = wire::odometry_speed(&cdr).or(st.speed_mps),
                             "sensor_msgs/msg/NavSatFix" => st.gps = wire::navsatfix(&cdr).or(st.gps),
+                            "hunter_mux_msgs/msg/MuxStatus" => st.mux = wire::mux_status(&cdr).or(st.mux),
+                            "hunter_mux_msgs/msg/EStopStatus" => st.estop_latched = wire::estop_latched(&cdr).or(st.estop_latched),
                             _ => {}
                         }
                     }
@@ -241,6 +268,19 @@ impl Link {
                             st.session = st.pending.take();
                         }
                         st.arm = Some(state);
+                    }
+                })
+                .wait()
+                .map_err(|e| anyhow::anyhow!("{e}"))?,
+        );
+
+        let st = status.clone();
+        subs.push(
+            session
+                .declare_subscriber(format!("{prefix}/teleop/ctl/hop"))
+                .callback(move |sample: Sample| {
+                    if let Some(ns) = wire::decode_hop(&sample.payload().to_bytes()) {
+                        st.lock().unwrap().vehicle_rtt = Some((Duration::from_nanos(ns), Instant::now()));
                     }
                 })
                 .wait()
@@ -311,6 +351,27 @@ impl Link {
         control_put(&self.session, self.key("teleop", "stop"), wire::encode_stop(&self.robot, &id, epoch));
     }
 
+    /// Latches the vehicle's e-stop through teleop_control; honored from any session.
+    pub fn estop(&self) {
+        let (id, epoch) = self.status.lock().unwrap().session.clone().unwrap_or_default();
+        control_put(&self.session, self.key("teleop", "estop"), wire::encode_stop(&self.robot, &id, epoch));
+    }
+
+    /// Asks hunter_mux to release the e-stop; it stays latched while a cause is still active.
+    pub fn estop_reset(&self) {
+        let (id, epoch) = self.status.lock().unwrap().session.clone().unwrap_or_default();
+        control_put(&self.session, self.key("teleop", "estop_reset"), wire::encode_stop(&self.robot, &id, epoch));
+    }
+
+    /// Times this client's hop to the server (`<prefix>/server/ping`). Blocks for up to a second.
+    pub fn ping_server(&self) {
+        let start = Instant::now();
+        let Ok(replies) = self.session.get(format!("{}/server/ping", self.prefix)).timeout(Duration::from_secs(1)).wait() else { return };
+        if replies.recv().is_ok_and(|r| r.result().is_ok()) {
+            self.status.lock().unwrap().operator_rtt = Some((start.elapsed(), Instant::now()));
+        }
+    }
+
     pub fn motion(&self, linear_mps: f64, angular_rps: f64, deadman: bool) {
         let Some((id, epoch)) = self.status.lock().unwrap().session.clone() else { return };
         let sequence = {
@@ -329,7 +390,7 @@ impl Link {
             angular_rps,
             deadman,
         };
-        control_put(&self.session, self.key("teleop", "motion"), wire::encode_motion(&m));
+        motion_put(&self.session, self.key("teleop", "motion"), wire::encode_motion(&m));
         let mut st = self.status.lock().unwrap();
         st.sent += 1;
         st.last_sent = (linear_mps, angular_rps, deadman);
