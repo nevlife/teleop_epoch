@@ -39,6 +39,10 @@ encoder bitrate follows the teleop budget of the vehicle's link manager (`tierli
 is forced when the stream dropped a frame or the receiver asked for one; otherwise only the first
 frame is a keyframe. A frame that waited longer than `encoder.max_delay_ms` is dropped.
 
+Frames go out in pieces of `link.chunk_bytes` (1200, one UDP datagram with Zenoh's headers), with
+one XOR parity piece after every `link.fec_group` pieces, so one lost piece per group is rebuilt
+by the receiver instead of costing a keyframe. The encoder aims at the budget less the parity.
+
 | `encoder.element` | Host                                                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `nvcudah265enc`   | NVIDIA GPU. It changes the bitrate without a keyframe; the older `nvh265enc` and `x265enc` start a new GOP on every change |
@@ -104,7 +108,12 @@ tcp/<server>:7447 --prefix scv/r01 --robot r01`). It shows the front camera, the
 and the link, and sends the drive input (hold Space with W/S/A/D, or RB with the sticks), arm, stop,
 e-stop, e-stop reset and the mux mode (a `cmd_mode` command through fleet_telemetry). The dead-man
 counts as released while no frame arrived for 500 ms. The link panel shows half the round trip
-from the vehicle to the server and from the server to the operator.
+from the vehicle to the server and from the server to the operator. It rebuilds lost video pieces
+from their parity as tierlink's `Reassembler` does.
+
+The fleet panel lists fleetd's vehicles (`fleet/vehicles`) with their live processes; `drive`
+switches to another vehicle while this one is disarmed. The `History` window asks fleetd for one
+stream's last minutes (`<prefix>/history/<stream>`) and draws the speed of an odometry stream.
 
 `tmp/teleop_lab` holds the earlier transport experiments (TCP, UDP, RTP over netem and a phone
 tether) and their results.

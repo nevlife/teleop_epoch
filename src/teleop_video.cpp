@@ -64,6 +64,7 @@ TeleopVideo::TeleopVideo(const rclcpp::NodeOptions & options)
   budget_ = std::make_shared<tierlink::BudgetSlot>();
   tierlink::StreamSpec video{kStream, tierlink::Tier::Teleop, tierlink::Delivery::Frame, true, 1};
   video.max_delay = milliseconds(declare_parameter<int>("encoder.max_delay_ms"));
+  video.fec_group = static_cast<std::uint8_t>(declare_parameter<int>("link.fec_group"));
   uplink_ = std::make_unique<tierlink::Uplink>(
     session_,
     tierlink::UplinkConfig{
@@ -132,8 +133,10 @@ void TeleopVideo::on_rate_timer()
   if (!decision) {
     return;
   }
-  const auto kbps =
-    static_cast<std::uint32_t>(static_cast<double>(decision->target_bps) * budget_share_ / 1000);
+  // The parity pieces (link.fec_group) are paced by the same budget.
+  const auto kbps = static_cast<std::uint32_t>(
+    static_cast<double>(decision->target_bps) * budget_share_ /
+    (1.0 + uplink_->parity_ratio(stream_)) / 1000);
   encoder_->set_bitrate(kbps);
   RCLCPP_INFO_THROTTLE(
     get_logger(), *get_clock(), 1000,

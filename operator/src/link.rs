@@ -100,6 +100,30 @@ impl Gaps {
     }
 }
 
+/// One entry of fleetd's vehicle list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vehicle {
+    pub id: String,
+    pub prefix: String,
+    pub model: String,
+    pub alive: Vec<String>,
+}
+
+impl Vehicle {
+    fn from_json(v: &serde_json::Value) -> Option<Self> {
+        Some(Vehicle {
+            id: v.get("id")?.as_str()?.to_string(),
+            prefix: v.get("prefix")?.as_str()?.to_string(),
+            model: v.get("model").and_then(|m| m.as_str()).unwrap_or("").to_string(),
+            alive: v
+                .get("alive")
+                .and_then(|a| a.as_array())
+                .map(|a| a.iter().filter_map(|n| n.as_str().map(String::from)).collect())
+                .unwrap_or_default(),
+        })
+    }
+}
+
 pub struct Link {
     session: Session,
     prefix: String,
@@ -405,6 +429,33 @@ impl Link {
         let id = format!("op-{now_ms}");
         control_put(&self.session, self.key("monitor", "command"), wire::encode_command(&id, interface, now_ms, COMMAND_TTL_MS, payload));
         self.status.lock().unwrap().last_result = Some(format!("{id}: sent"));
+    }
+
+    /// fleetd's list of vehicles (`fleet/vehicles`). Blocks for up to a second.
+    pub fn vehicles(&self) -> anyhow::Result<Vec<Vehicle>> {
+        let replies = self.session.get("fleet/vehicles").timeout(Duration::from_secs(1)).wait().map_err(|e| anyhow::anyhow!("{e}"))?;
+        let reply = replies.recv().map_err(|_| anyhow::anyhow!("no reply from fleetd"))?;
+        let sample = reply.result().map_err(|_| anyhow::anyhow!("fleetd refused the query"))?;
+        let body: serde_json::Value = serde_json::from_slice(&sample.payload().to_bytes())?;
+        Ok(body
+            .as_array()
+            .map(|a| a.iter().filter_map(Vehicle::from_json).collect())
+            .unwrap_or_default())
+    }
+
+    /// The messages fleetd kept of one of this vehicle's streams over the last `seconds`
+    /// (`<prefix>/history/<stream>`): receive time (Unix ns) and the message. Blocks for up to
+    /// two seconds.
+    pub fn history(&self, stream: &str, seconds: u64) -> anyhow::Result<Vec<(u64, Vec<u8>)>> {
+        let key = format!("{}/history/{stream}?seconds={seconds}", self.prefix);
+        let replies = self.session.get(key).timeout(Duration::from_secs(2)).wait().map_err(|e| anyhow::anyhow!("{e}"))?;
+        let reply = replies.recv().map_err(|_| anyhow::anyhow!("no reply from fleetd"))?;
+        let sample = reply.result().map_err(|_| anyhow::anyhow!("fleetd refused the query"))?;
+        Ok(wire::decode_history(&sample.payload().to_bytes()))
+    }
+
+    pub fn prefix(&self) -> &str {
+        &self.prefix
     }
 
     /// Whether this client has a link to a router (the server) right now.

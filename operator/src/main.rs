@@ -1,5 +1,5 @@
 //! Operator prototype: one window with the front camera, the vehicle's state, the drive input
-//! and the commands.
+//! and the commands, fleetd's vehicle list to pick the vehicle, and its recent history.
 //!
 //! teleop_operator_gui [--connect tcp/<server>:<port>?rel=1,udp/<server>:<port>?rel=0] [--prefix scv/r01]
 //!     [--robot r01] [--ack-monitor]
@@ -58,8 +58,24 @@ struct Rates {
     stream_hz: std::collections::BTreeMap<String, f64>,
 }
 
+type Shared<T> = Arc<Mutex<T>>;
+
+/// A history query to fleetd, answered on a thread because it blocks.
+struct History {
+    open: bool,
+    stream: String,
+    seconds: u64,
+    result: Shared<Option<Result<Vec<(u64, Vec<u8>)>, String>>>,
+}
+
 struct App {
     link: Arc<link::Link>,
+    // The link the motion and ping threads use; replaced when another vehicle is picked.
+    current: Shared<Arc<link::Link>>,
+    connect: Vec<String>,
+    ack_monitor: bool,
+    vehicles: Shared<Result<Vec<link::Vehicle>, String>>,
+    history: History,
     decoder: Arc<video::Decoder>,
     input: input::Input,
     drive: input::Drive,
@@ -98,6 +114,10 @@ fn diagnose(server: bool, st: &link::Status) -> (&'static str, egui::Color32) {
     ("link OK", green)
 }
 
+fn armed(st: &link::Status) -> bool {
+    st.arm.as_ref().is_some_and(|a| a.armed && st.session.as_ref().is_some_and(|s| s.1 == a.epoch))
+}
+
 fn video_fresh(st: &link::Status) -> bool {
     st.video_last.is_some_and(|t| t.elapsed() < VIDEO_DEADMAN)
 }
@@ -129,6 +149,34 @@ fn mux_text(st: &link::Status) -> String {
     format!("{estop}, mode {mode}, driving {source}{}", if m.remote_allowed { "" } else { ", remote not allowed" })
 }
 
+/// What fleetd kept: how much, over how long, and for odometry the speed over time.
+fn history_view(ui: &mut egui::Ui, messages: &[(u64, Vec<u8>)], msg_type: &str) {
+    let (Some(first), Some(last)) = (messages.first(), messages.last()) else {
+        ui.label("nothing stored in that window");
+        return;
+    };
+    let bytes: usize = messages.iter().map(|(_, m)| m.len()).sum();
+    let span = (last.0 - first.0) as f64 / 1e9;
+    ui.label(format!("{} messages over {span:.0} s, {:.1} kB, last {:.0} s ago", messages.len(), bytes as f64 / 1e3, (link::unix_ns().saturating_sub(last.0)) as f64 / 1e9));
+    if msg_type != "nav_msgs/msg/Odometry" {
+        return;
+    }
+    let speeds: Vec<(f64, f64)> =
+        messages.iter().filter_map(|(t, m)| Some(((t - first.0) as f64 / 1e9, wire::odometry_speed(m)?))).collect();
+    let top = speeds.iter().map(|s| s.1.abs()).fold(0.5, f64::max);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(300.0), 120.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, egui::Color32::GRAY), egui::StrokeKind::Inside);
+    let at = |(t, v): (f64, f64)| {
+        egui::pos2(
+            rect.left() + (t / span.max(1e-9)) as f32 * rect.width(),
+            rect.center().y - (v / top) as f32 * rect.height() / 2.0,
+        )
+    };
+    painter.add(egui::Shape::line(speeds.iter().copied().map(at).collect(), egui::Stroke::new(1.5, egui::Color32::LIGHT_BLUE)));
+    ui.label(format!("speed, full scale {top:.1} m/s"));
+}
+
 fn age(t: Option<Instant>) -> String {
     match t {
         Some(t) => format!("{:.1} s", t.elapsed().as_secs_f64()),
@@ -137,6 +185,93 @@ fn age(t: Option<Instant>) -> String {
 }
 
 impl App {
+    /// Drives another vehicle. Refused while armed: the old vehicle would keep its session until
+    /// its watchdog.
+    fn switch(&mut self, v: &link::Vehicle) {
+        if armed(&self.link.status.lock().unwrap()) {
+            self.link.status.lock().unwrap().note = "stop before picking another vehicle".into();
+            return;
+        }
+        match link::Link::open(&self.connect, &v.prefix, &v.id, self.decoder.clone(), self.ack_monitor) {
+            Ok(l) => {
+                let l = Arc::new(l);
+                *self.current.lock().unwrap() = l.clone();
+                self.link = l;
+                self.texture = None;
+                self.history.result = Arc::new(Mutex::new(None));
+            }
+            Err(e) => self.link.status.lock().unwrap().note = format!("cannot open {}: {e}", v.id),
+        }
+    }
+
+    fn fetch_history(&mut self) {
+        let (l, stream, seconds) = (self.link.clone(), self.history.stream.clone(), self.history.seconds);
+        let result = self.history.result.clone();
+        *result.lock().unwrap() = None;
+        std::thread::spawn(move || {
+            *result.lock().unwrap() = Some(l.history(&stream, seconds).map_err(|e| e.to_string()));
+        });
+    }
+
+    fn fleet(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Fleet");
+        let list = self.vehicles.lock().unwrap().clone();
+        let mut pick = None;
+        match list {
+            Err(e) => {
+                ui.label(e);
+            }
+            Ok(list) => {
+                egui::Grid::new("fleet").num_columns(3).show(ui, |ui| {
+                    for v in &list {
+                        let here = v.prefix == self.link.prefix();
+                        ui.label(if here { egui::RichText::new(&v.id).strong() } else { egui::RichText::new(&v.id) });
+                        ui.label(format!("{} {}", v.model, if v.alive.is_empty() { "offline".into() } else { v.alive.join(", ") }));
+                        if !here && ui.button("drive").clicked() {
+                            pick = Some(v.clone());
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
+        }
+        if let Some(v) = pick {
+            self.switch(&v);
+        }
+    }
+
+    fn history_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.history.open;
+        let streams: Vec<(String, String)> =
+            self.link.status.lock().unwrap().streams.iter().map(|(n, s)| (n.clone(), s.msg_type.clone())).collect();
+        let mut fetch = false;
+        egui::Window::new("History").open(&mut open).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_label("stream").selected_text(self.history.stream.clone()).show_ui(ui, |ui| {
+                    for (name, _) in &streams {
+                        ui.selectable_value(&mut self.history.stream, name.clone(), name);
+                    }
+                });
+                ui.add(egui::Slider::new(&mut self.history.seconds, 10..=600).text("s"));
+                fetch = ui.add_enabled(!self.history.stream.is_empty(), egui::Button::new("fetch")).clicked();
+            });
+            let msg_type = streams.iter().find(|(n, _)| *n == self.history.stream).map(|(_, t)| t.clone()).unwrap_or_default();
+            match &*self.history.result.lock().unwrap() {
+                None => {
+                    ui.label("-");
+                }
+                Some(Err(e)) => {
+                    ui.label(e);
+                }
+                Some(Ok(m)) => history_view(ui, m, &msg_type),
+            }
+        });
+        self.history.open = open;
+        if fetch {
+            self.fetch_history();
+        }
+    }
+
     fn update_rates(&mut self) {
         let dt = self.rates.at.elapsed().as_secs_f64();
         if dt < 1.0 {
@@ -231,6 +366,9 @@ impl eframe::App for App {
                 if ui.button("Mode: navigation").clicked() {
                     self.link.command("cmd_mode", &wire::cmd_mode_cdr(MODE_NAV));
                 }
+                if ui.button("History").clicked() {
+                    self.history.open = !self.history.open;
+                }
                 ui.separator();
                 ui.colored_label(link_color, egui::RichText::new(link_text).strong());
                 ui.separator();
@@ -290,7 +428,11 @@ impl eframe::App for App {
                     ui.end_row();
                 }
             });
+            drop(st);
+            ui.separator();
+            self.fleet(ui);
         });
+        self.history_window(ctx);
 
         egui::TopBottomPanel::bottom("drive").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -364,13 +506,15 @@ fn main() -> anyhow::Result<()> {
     let a = args();
     let decoder = Arc::new(video::Decoder::new()?);
     let link = Arc::new(link::Link::open(&a.connect, &a.prefix, &a.robot, decoder.clone(), a.ack_monitor)?);
+    let current = Arc::new(Mutex::new(link.clone()));
     let shared = Arc::new(Mutex::new((input::Drive::default(), Instant::now())));
-    let (l, sh) = (link.clone(), shared.clone());
+    let (c, sh) = (current.clone(), shared.clone());
     std::thread::spawn(move || loop {
         std::thread::sleep(MOTION_PERIOD);
+        let l = c.lock().unwrap().clone();
         let (armed, seeing) = {
             let st = l.status.lock().unwrap();
-            (st.arm.as_ref().is_some_and(|a| a.armed && st.session.as_ref().is_some_and(|s| s.1 == a.epoch)), video_fresh(&st))
+            (armed(&st), video_fresh(&st))
         };
         if armed {
             let (d, at) = *sh.lock().unwrap();
@@ -378,14 +522,28 @@ fn main() -> anyhow::Result<()> {
             l.motion(d.linear_mps, d.angular_rps, d.deadman && fresh && seeing);
         }
     });
-    let l = link.clone();
+    let c = current.clone();
     std::thread::spawn(move || loop {
         let next = Instant::now() + Duration::from_secs(1);
+        let l = c.lock().unwrap().clone();
         l.ping_server();
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+    });
+    let vehicles: Shared<Result<Vec<link::Vehicle>, String>> = Arc::new(Mutex::new(Err("asking fleetd".into())));
+    let (c, v) = (current.clone(), vehicles.clone());
+    std::thread::spawn(move || loop {
+        let next = Instant::now() + Duration::from_secs(2);
+        let l = c.lock().unwrap().clone();
+        *v.lock().unwrap() = l.vehicles().map_err(|e| format!("vehicle list: {e}"));
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
     });
     let app = App {
         link,
+        current,
+        connect: a.connect.clone(),
+        ack_monitor: a.ack_monitor,
+        vehicles,
+        history: History { open: false, stream: String::new(), seconds: 60, result: Arc::new(Mutex::new(None)) },
         decoder,
         input: input::Input::new(),
         drive: input::Drive::default(),

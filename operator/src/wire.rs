@@ -10,6 +10,8 @@ pub struct Header {
     pub keyframe: bool,
     pub chunk: u16,
     pub chunks: u16,
+    /// One XOR parity piece per this many pieces; a chunk at or past `chunks` is a parity piece.
+    pub fec_group: u8,
 }
 
 fn u64_at(b: &[u8], at: usize) -> u64 {
@@ -21,7 +23,7 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
 }
 
 pub fn decode_header(b: &[u8]) -> Option<Header> {
-    if b.len() != 29 {
+    if b.len() != 30 {
         return None;
     }
     let h = Header {
@@ -31,16 +33,25 @@ pub fn decode_header(b: &[u8]) -> Option<Header> {
         keyframe: b[24] != 0,
         chunk: u16_at(b, 25),
         chunks: u16_at(b, 27),
+        fec_group: b[29],
     };
-    (h.chunks > 0 && h.chunk < h.chunks).then_some(h)
+    (h.chunks > 0 && h.chunk < h.chunks + parity_count(h.chunks, h.fec_group)).then_some(h)
 }
 
-/// One stream's pieces back into items (tierlink `Reassembler`): a newer item drops an unfinished
-/// older one, and a late piece of an older item is ignored.
+/// Parity pieces of an item: one per group of `fec_group` data pieces (tierlink `parity_count`).
+pub fn parity_count(chunks: u16, fec_group: u8) -> u16 {
+    if fec_group == 0 { 0 } else { chunks.div_ceil(fec_group as u16) }
+}
+
+/// One stream's pieces back into items (tierlink `Reassembler`), rebuilding one lost piece per
+/// FEC group from its XOR parity: a newer item drops an unfinished older one, and a late piece of
+/// an older item is ignored.
 #[derive(Default)]
 pub struct Reassembler {
     newest: Option<u64>,
+    fec_group: u8,
     pieces: Vec<Option<Vec<u8>>>,
+    parity: Vec<Option<Vec<u8>>>,
     received: usize,
     done: bool,
 }
@@ -50,29 +61,94 @@ impl Reassembler {
         if self.newest.is_some_and(|n| h.stream_seq < n) {
             return None;
         }
-        if h.chunks == 1 {
+        if h.chunks == 1 && h.fec_group == 0 {
             self.newest = Some(h.stream_seq);
             self.done = true;
             return Some(piece);
         }
-        if self.newest != Some(h.stream_seq) || self.pieces.len() != h.chunks as usize {
+        if self.newest != Some(h.stream_seq) || self.pieces.len() != h.chunks as usize || self.fec_group != h.fec_group {
             self.newest = Some(h.stream_seq);
+            self.fec_group = h.fec_group;
             self.pieces = vec![None; h.chunks as usize];
+            self.parity = vec![None; parity_count(h.chunks, h.fec_group) as usize];
             self.received = 0;
             self.done = false;
         }
-        let slot = &mut self.pieces[h.chunk as usize];
-        if self.done || slot.is_some() {
+        if self.done || piece.is_empty() {
             return None;
         }
-        *slot = Some(piece);
-        self.received += 1;
+        let group = if h.chunk >= h.chunks {
+            let g = (h.chunk - h.chunks) as usize;
+            if self.parity[g].is_some() {
+                return None;
+            }
+            self.parity[g] = Some(piece);
+            g
+        } else {
+            let slot = &mut self.pieces[h.chunk as usize];
+            if slot.is_some() {
+                return None;
+            }
+            *slot = Some(piece);
+            self.received += 1;
+            if self.fec_group == 0 { 0 } else { h.chunk as usize / self.fec_group as usize }
+        };
+        if self.fec_group != 0 {
+            self.recover(group);
+        }
         if self.received < self.pieces.len() {
             return None;
         }
         self.done = true;
+        self.parity.clear();
         Some(std::mem::take(&mut self.pieces).into_iter().flatten().flatten().collect())
     }
+
+    /// The parity holds the XOR of the group's sizes (2 bytes) and of its bytes padded to the
+    /// longest, so with one piece missing the others give it back.
+    fn recover(&mut self, group: usize) {
+        let Some(parity) = &self.parity[group] else { return };
+        if parity.len() < 2 {
+            return;
+        }
+        let first = group * self.fec_group as usize;
+        let last = (first + self.fec_group as usize).min(self.pieces.len());
+        let missing: Vec<usize> = (first..last).filter(|&i| self.pieces[i].is_none()).collect();
+        if missing.len() != 1 {
+            return;
+        }
+        let mut size = u16::from_le_bytes([parity[0], parity[1]]) as usize;
+        let mut out = parity[2..].to_vec();
+        for p in self.pieces[first..last].iter().flatten() {
+            size ^= p.len();
+            for (o, b) in out.iter_mut().zip(p) {
+                *o ^= b;
+            }
+        }
+        if size > out.len() {
+            return;
+        }
+        out.truncate(size);
+        self.pieces[missing[0]] = Some(out);
+        self.received += 1;
+    }
+}
+
+/// fleetd's history reply: per message its receive time (Unix ns, u64 LE), length (u32 LE) and
+/// bytes. A truncated tail is dropped.
+pub fn decode_history(b: &[u8]) -> Vec<(u64, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at + 12 <= b.len() {
+        let t = u64_at(b, at);
+        let n = u32::from_le_bytes(b[at + 8..at + 12].try_into().unwrap()) as usize;
+        if at + 12 + n > b.len() {
+            break;
+        }
+        out.push((t, b[at + 12..at + 12 + n].to_vec()));
+        at += 12 + n;
+    }
+    out
 }
 
 pub fn encode_ack(seq: u64, received_ns: u64) -> Vec<u8> {
@@ -351,13 +427,25 @@ mod tests {
         b.push(1);
         b.extend_from_slice(&0u16.to_le_bytes());
         b.extend_from_slice(&2u16.to_le_bytes());
+        b.push(0);
         let h = decode_header(&b).unwrap();
-        assert!(h.seq == 3 && h.stream_seq == 9 && h.keyframe && h.chunks == 2);
+        assert!(h.seq == 3 && h.stream_seq == 9 && h.keyframe && h.chunks == 2 && h.fec_group == 0);
+        assert!(decode_header(&b[..29]).is_none());
         let mut r = Reassembler::default();
         assert!(r.add(&h, vec![1]).is_none());
         let second = Header { chunk: 1, ..h };
         assert_eq!(r.add(&second, vec![2]), Some(vec![1, 2]));
         assert_eq!(encode_ack(3, 4)[8], 4);
+    }
+
+    #[test]
+    fn history_layout() {
+        let mut b = 5u64.to_le_bytes().to_vec();
+        b.extend_from_slice(&2u32.to_le_bytes());
+        b.extend_from_slice(&[7, 8]);
+        b.extend_from_slice(&6u64.to_le_bytes());
+        b.extend_from_slice(&9u32.to_le_bytes());
+        assert_eq!(decode_history(&b), vec![(5, vec![7, 8])]);
     }
 
     #[test]

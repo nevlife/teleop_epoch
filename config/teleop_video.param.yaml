@@ -8,9 +8,11 @@
       # How often the Uplink reports to the link manager, and how long its budget stays valid
       # before the own controller (rate.*) takes over.
       report_ms: 100
-      # Larger items go out in pieces of this size, paced by the budget, so one point cloud
-      # never puts more than this into the link's queue at once.
-      chunk_bytes: 4096
+      # Frames go out in pieces that fit one UDP datagram with Zenoh's headers (tierlink's
+      # link.frame_chunk_bytes), and one XOR parity piece after every fec_group pieces rebuilds
+      # one lost piece of the group without a keyframe (0: no parity).
+      chunk_bytes: 1200
+      fec_group: 4
       budget_expires_ms: 500
       tick_ms: 5
       burst_ms: 100
