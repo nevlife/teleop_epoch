@@ -1,6 +1,8 @@
 #ifndef GUARD_HPP_
 #define GUARD_HPP_
 
+#include "tierlink/teleop_messages.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -19,12 +21,10 @@ namespace teleop_epoch
 
 using Nanos = std::chrono::nanoseconds;
 
-// Wall-clock time as the operator stamps commands, and monotonic time for the watchdog. Distinct
-// types, so the two are never compared.
-struct UnixNs
-{
-  std::int64_t ns;
-};
+using tierlink::teleop::MotionCommand;
+using tierlink::teleop::UnixNs;
+
+// Monotonic time for the watchdog; a distinct type from UnixNs, so the two are never compared.
 struct SteadyNs
 {
   std::int64_t ns;
@@ -32,19 +32,6 @@ struct SteadyNs
 
 // Longest validity a command may claim.
 inline constexpr Nanos kMaxValidFor = std::chrono::seconds(1);
-
-struct MotionCommand
-{
-  std::string robot_id;
-  std::string session_id;
-  std::uint64_t session_epoch;
-  std::uint64_t sequence;
-  UnixNs sent;
-  Nanos valid_for;
-  double linear_mps;
-  double angular_rps;
-  bool deadman;
-};
 
 struct Motion
 {

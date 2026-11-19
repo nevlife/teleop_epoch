@@ -2,7 +2,6 @@
 #define CONTROL_LOGIC_HPP_
 
 #include "guard.hpp"
-#include "messages.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -12,6 +11,15 @@
 
 namespace teleop_epoch
 {
+
+using tierlink::teleop::ArmRequest;
+using tierlink::teleop::ArmState;
+using tierlink::teleop::decode_arm;
+using tierlink::teleop::decode_motion;
+using tierlink::teleop::decode_stop;
+using tierlink::teleop::encode;
+using tierlink::teleop::encode_hop;
+using tierlink::teleop::StopCommand;
 
 // What a control event asks the node to do: drive (a zero motion halts at once instead of waiting
 // for the base's own timeout), tell the operator the arm state, latch or reset the vehicle's

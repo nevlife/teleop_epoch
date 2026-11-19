@@ -8,16 +8,18 @@ vehicle follows a motion command only for the epoch it armed, in increasing sequ
 command's validity window, and a watchdog trip disarms it until a newer epoch arrives. A command
 that a network queue releases late can therefore never move the vehicle again.
 
-| File                           | Role                                                                                               |
-| ------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `src/guard.hpp`                | The command gate: sessions, epochs, sequence, validity, watchdog, dead-man                         |
-| `src/messages.hpp`             | Arm request, motion command, stop command and arm state on the wire                                |
-| `src/control_logic.hpp`        | Control messages through the guard, into velocity commands and arm states                          |
-| `src/h265_encoder.hpp`         | GStreamer H.265 encoder: scales to a width, no periodic keyframe, bitrate and keyframes on request |
-| `src/frame_gate.hpp`           | Thins the camera to the target rate                                                                |
-| `src/teleop_video.hpp`         | Component `teleop_epoch::TeleopVideo`: camera over flux, encoder, tierlink teleop tier             |
-| `src/teleop_control.hpp`       | Component `teleop_epoch::TeleopControl`: operator commands, guard, velocity command                |
-| `src/teleop_operator_main.cpp` | `teleop_operator`, a debugging operator without video                                              |
+This package holds the vehicle's ROS 2 nodes only. The control messages on the wire
+(`tierlink/teleop_messages.hpp`), the desktop operator (`operator/`) and the debugging operator
+`tierlink_teleop` are in tierlink, so the server and the operator's host need no ROS 2.
+
+| File                     | Role                                                                                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `src/guard.hpp`          | The command gate: sessions, epochs, sequence, validity, watchdog, dead-man                         |
+| `src/control_logic.hpp`  | Control messages through the guard, into velocity commands and arm states                          |
+| `src/h265_encoder.hpp`   | GStreamer H.265 encoder: scales to a width, no periodic keyframe, bitrate and keyframes on request |
+| `src/frame_gate.hpp`     | Thins the camera to the target rate                                                                |
+| `src/teleop_video.hpp`   | Component `teleop_epoch::TeleopVideo`: camera over flux, encoder, tierlink teleop tier             |
+| `src/teleop_control.hpp` | Component `teleop_epoch::TeleopControl`: operator commands, guard, velocity command                |
 
 ## Running
 
@@ -87,10 +89,6 @@ Arm, disarm, e-stop requests and rejected commands (once per reason) go to `~/ou
 (`std_msgs/String`). Every `link.ping_ms` it times its round trip to the server
 (`<prefix>/server/ping`) and sends it on the `hop` key, so the operator can tell which hop is slow.
 
-```bash
-teleop_operator tcp/<server>:7447 scv/r01 r01 0.3 3   # arm, drive at 0.3 m/s for 3 s, stop
-```
-
 ## Build and test
 
 ```bash
@@ -101,19 +99,7 @@ colcon test-result --test-result-base build/teleop_epoch
 
 The NVENC encoder test is skipped on a host without `nvcudah265enc`.
 
-## Operator
-
-`operator/` is a desktop operator prototype in Rust (`cargo run --release -- --connect
-tcp/<server>:7447 --prefix scv/r01 --robot r01`). It shows the front camera, the vehicle's state
-and the link, and sends the drive input (hold Space with W/S/A/D, or RB with the sticks), arm, stop,
-e-stop, e-stop reset and the mux mode (a `cmd_mode` command through fleet_telemetry). The dead-man
-counts as released while no frame arrived for 500 ms. The link panel shows half the round trip
-from the vehicle to the server and from the server to the operator. It rebuilds lost video pieces
-from their parity as tierlink's `Reassembler` does.
-
-The fleet panel lists fleetd's vehicles (`fleet/vehicles`) with their live processes; `drive`
-switches to another vehicle while this one is disarmed. The `History` window asks fleetd for one
-stream's last minutes (`<prefix>/history/<stream>`) and draws the speed of an odometry stream.
+## Experiments
 
 `tmp/teleop_lab` holds the earlier transport experiments (TCP, UDP, RTP over netem and a phone
 tether) and their results.

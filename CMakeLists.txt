@@ -18,12 +18,12 @@ find_package(tierlink REQUIRED)
 pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0)
 
 add_library(teleop_epoch_core STATIC
-  src/control_logic.cpp src/guard.cpp src/h265_encoder.cpp src/messages.cpp)
+  src/control_logic.cpp src/guard.cpp src/h265_encoder.cpp)
 set_target_properties(teleop_epoch_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(teleop_epoch_core PUBLIC cxx_std_17)
 target_compile_options(teleop_epoch_core PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(teleop_epoch_core PUBLIC src)
-target_link_libraries(teleop_epoch_core PUBLIC PkgConfig::GST)
+target_link_libraries(teleop_epoch_core PUBLIC PkgConfig::GST tierlink::tierlink)
 
 add_library(teleop_video_component SHARED src/teleop_video.cpp)
 target_compile_options(teleop_video_component PRIVATE -Wall -Wextra -Wpedantic)
@@ -40,11 +40,6 @@ ament_target_dependencies(teleop_control_component rclcpp rclcpp_components geom
 rclcpp_components_register_node(teleop_control_component
   PLUGIN "teleop_epoch::TeleopControl" EXECUTABLE teleop_control_node)
 
-# A debugging operator: arms the vehicle and drives at a fixed speed, without video.
-add_executable(teleop_operator src/teleop_operator_main.cpp)
-target_link_libraries(teleop_operator teleop_epoch_core tierlink::tierlink)
-
-install(TARGETS teleop_operator DESTINATION lib/${PROJECT_NAME})
 install(TARGETS teleop_video_component teleop_control_component
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib

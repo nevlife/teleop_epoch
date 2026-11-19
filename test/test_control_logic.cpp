@@ -51,26 +51,6 @@ std::vector<std::uint8_t> motion(std::uint64_t seq, std::int64_t sent_ms, std::u
 
 }  // namespace
 
-TEST(Messages, RoundTripAndRefuseTruncatedOrForeignVersions)
-{
-  const MotionCommand m{"r01", "s1",  10,  3, UnixNs{-5}, std::chrono::milliseconds(200),
-                        0.5,   -0.25, true};
-  const auto back = teleop_epoch::decode_motion(teleop_epoch::encode(m));
-  ASSERT_TRUE(back);
-  EXPECT_EQ(back->session_id, "s1");
-  EXPECT_EQ(back->sequence, 3u);
-  EXPECT_EQ(back->sent.ns, -5);
-  EXPECT_EQ(back->valid_for, std::chrono::milliseconds(200));
-  EXPECT_EQ(back->angular_rps, -0.25);
-  auto bytes = teleop_epoch::encode(m);
-  bytes.pop_back();
-  EXPECT_FALSE(teleop_epoch::decode_motion(bytes));
-  bytes = teleop_epoch::encode(m);
-  bytes[0] = 99;
-  EXPECT_FALSE(teleop_epoch::decode_motion(bytes));
-  EXPECT_FALSE(teleop_epoch::decode_arm(teleop_epoch::encode(m)));
-}
-
 TEST(ControlLogic, ArmsDrivesAndReportsState)
 {
   auto c = logic();
@@ -200,12 +180,4 @@ TEST(ControlLogic, AnOldVideoReportCountsAsNone)
   ASSERT_TRUE(out.motion);
   EXPECT_EQ(out.motion->linear_mps, 1.5);
   EXPECT_FALSE(out.state);
-}
-
-TEST(Messages, HopRoundTrips)
-{
-  const auto rtt =
-    teleop_epoch::decode_hop(teleop_epoch::encode_hop(std::chrono::milliseconds(42)));
-  ASSERT_TRUE(rtt);
-  EXPECT_EQ(*rtt, std::chrono::milliseconds(42));
 }
