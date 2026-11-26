@@ -20,6 +20,8 @@ namespace teleop_epoch
 enum class EncoderKind { NvCudaH265, Jetson, X265 };
 
 std::optional<EncoderKind> parse_encoder(std::string_view element);
+// The first of Jetson, NvCudaH265 that encodes a test frame on this host, else X265.
+EncoderKind detect_encoder();
 
 struct EncoderConfig
 {
@@ -41,9 +43,9 @@ struct RawFrame
   std::chrono::nanoseconds pts;
 };
 
-// Scales to the configured width keeping the aspect ratio, and encodes H.265 with no periodic
-// keyframe: keyframes come at start and on force_keyframe(). Encoded access units are handed to
-// the output callback on GStreamer's streaming thread.
+// Scales to the configured width keeping the aspect ratio (VIC, CUDA or CPU by kind), and encodes
+// H.265 with no periodic keyframe: keyframes come at start and on force_keyframe(). Encoded access
+// units are handed to the output callback on GStreamer's streaming thread.
 class H265Encoder
 {
 public:

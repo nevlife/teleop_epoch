@@ -28,7 +28,8 @@ Format format_of(std::string_view encoding)
   if (encoding == "rgb8") return {"RGB", 3};
   if (encoding == "bgr8") return {"BGR", 3};
   if (encoding == "rgba8") return {"RGBA", 4};
-  if (encoding == "bgra8") return {"BGRA", 4};
+  // nvvidconv takes BGRx but not BGRA; the alpha byte is ignored either way.
+  if (encoding == "bgra8") return {"BGRx", 4};
   if (encoding == "mono8") return {"GRAY8", 1};
   throw std::invalid_argument("unsupported image encoding: " + std::string(encoding));
 }
@@ -36,33 +37,85 @@ Format format_of(std::string_view encoding)
 // No periodic keyframe: x265 and the Jetson encoder take a count, not "infinite".
 constexpr const char * kNoPeriodicKeyframe = "1000000";
 
-// nvcudah265enc takes NV12; the others take I420.
-const char * scaled_format(EncoderKind kind)
+// Scaling and color conversion on the engine next to the encoder: VIC on a Jetson, CUDA beside
+// NVENC on a GPU, the CPU for x265.
+std::string scale_and_encode(const EncoderConfig & c, std::string_view input, std::uint32_t height)
 {
-  return kind == EncoderKind::NvCudaH265 ? "NV12" : "I420";
-}
-
-std::string encoder_stage(const EncoderConfig & c)
-{
+  const std::string size =
+    ",width=" + std::to_string(c.width) + ",height=" + std::to_string(height) + " ! ";
   const std::string kbps = std::to_string(c.bitrate_kbps);
   switch (c.kind) {
     case EncoderKind::NvCudaH265:
-      return "nvcudah265enc name=enc preset=p1 tune=ultra-low-latency rate-control=cbr "
+      return "cudaupload ! cudaconvertscale ! video/x-raw(memory:CUDAMemory),format=NV12" + size +
+             "nvcudah265enc name=enc preset=p1 tune=ultra-low-latency rate-control=cbr "
              "zero-reorder-delay=true b-frames=0 gop-size=-1 bitrate=" +
              kbps;
     case EncoderKind::Jetson:
-      return "nvvidconv ! video/x-raw(memory:NVMM),format=NV12 ! nvv4l2h265enc name=enc "
-             "control-rate=1 maxperf-enable=true insert-sps-pps=true iframeinterval=" +
+      // VIC converts no 3-byte RGB, and nvvidconv's GPU mode needs an EGL display.
+      return std::string(
+               input == "RGB" || input == "BGR" ? "videoconvert ! video/x-raw,format=BGRx ! "
+                                                : "") +
+             "nvvidconv ! video/x-raw(memory:NVMM),format=NV12" + size +
+             "nvv4l2h265enc name=enc control-rate=1 maxperf-enable=true insert-sps-pps=true "
+             "iframeinterval=" +
              std::string(kNoPeriodicKeyframe) + " idrinterval=" + kNoPeriodicKeyframe +
              " bitrate=" + std::to_string(c.bitrate_kbps * 1000);
     case EncoderKind::X265:
-      return "x265enc name=enc tune=zerolatency speed-preset=ultrafast key-int-max=" +
+      return "videoconvert ! videoscale ! video/x-raw,format=I420" + size +
+             "x265enc name=enc tune=zerolatency speed-preset=ultrafast key-int-max=" +
              std::string(kNoPeriodicKeyframe) + " bitrate=" + kbps;
   }
   throw std::logic_error("unknown encoder kind");
 }
 
+// An installed element can still lack its engine (nvv4l2h265enc on an Orin Nano), so a kind
+// counts only once a frame went through it.
+bool runs(EncoderKind kind)
+{
+  const std::string description =
+    "videotestsrc num-buffers=2 ! video/x-raw,format=BGRx,width=640,height=480 ! " +
+    scale_and_encode({kind, 320, 15, 500}, "BGRx", 240) + " ! fakesink";
+  GError * error = nullptr;
+  GstElement * pipeline = gst_parse_launch(description.c_str(), &error);
+  if (error != nullptr) {
+    g_error_free(error);
+    if (pipeline != nullptr) {
+      gst_object_unref(pipeline);
+    }
+    return false;
+  }
+  gst_element_set_state(pipeline, GST_STATE_PLAYING);
+  GstBus * bus = gst_element_get_bus(pipeline);
+  GstMessage * message = gst_bus_timed_pop_filtered(
+    bus, 5 * GST_SECOND, static_cast<GstMessageType>(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+  const bool ok = message != nullptr && GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS;
+  if (message != nullptr) {
+    gst_message_unref(message);
+  }
+  gst_object_unref(bus);
+  gst_element_set_state(pipeline, GST_STATE_NULL);
+  gst_object_unref(pipeline);
+  return ok;
+}
+
+void init_gstreamer()
+{
+  static std::once_flag init;
+  std::call_once(init, [] { gst_init(nullptr, nullptr); });
+}
+
 }  // namespace
+
+EncoderKind detect_encoder()
+{
+  init_gstreamer();
+  for (const EncoderKind kind : {EncoderKind::Jetson, EncoderKind::NvCudaH265}) {
+    if (runs(kind)) {
+      return kind;
+    }
+  }
+  return EncoderKind::X265;
+}
 
 std::optional<EncoderKind> parse_encoder(std::string_view element)
 {
@@ -75,8 +128,7 @@ std::optional<EncoderKind> parse_encoder(std::string_view element)
 H265Encoder::H265Encoder(const EncoderConfig & config, Output output)
 : config_(config), output_(std::move(output))
 {
-  static std::once_flag init;
-  std::call_once(init, [] { gst_init(nullptr, nullptr); });
+  init_gstreamer();
 }
 
 H265Encoder::~H265Encoder()
@@ -99,10 +151,7 @@ void H265Encoder::start(const RawFrame & frame)
     "caps=video/x-raw,format=" +
     std::string(f.gst) + ",width=" + std::to_string(frame.width) +
     ",height=" + std::to_string(frame.height) + ",framerate=" + std::to_string(config_.fps) +
-    "/1 ! videoconvert ! videoscale ! "
-    "video/x-raw,format=" +
-    std::string(scaled_format(config_.kind)) + ",width=" + std::to_string(config_.width) +
-    ",height=" + std::to_string(height) + " ! " + encoder_stage(config_) +
+    "/1 ! " + scale_and_encode(config_, f.gst, height) +
     " ! h265parse config-interval=-1 ! video/x-h265,stream-format=byte-stream,alignment=au ! "
     "appsink name=sink sync=false emit-signals=true";
   GError * error = nullptr;
@@ -162,6 +211,11 @@ void H265Encoder::set_bitrate(std::uint32_t kbps)
 void H265Encoder::force_keyframe()
 {
   if (src_ == nullptr) {
+    return;
+  }
+  // nvv4l2h265enc ignores the force-key-unit event after nvvidconv.
+  if (config_.kind == EncoderKind::Jetson) {
+    g_signal_emit_by_name(encoder_, "force-IDR");
     return;
   }
   gst_element_send_event(

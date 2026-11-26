@@ -15,38 +15,43 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace teleop_epoch
 {
 
-// The operator's front camera: thinned to the target rate, encoded to H.265 at the bitrate of the
-// link manager's teleop budget (its own controller without one), and sent on the teleop tier.
+// The operator's cameras: each thinned to the target rate and encoded to H.265, at an equal share
+// of the link manager's teleop budget (its own controller without one), and sent as one stream of a
+// single teleop Uplink, so the link manager sees one teleop sender however many cameras there are.
 class TeleopVideo : public rclcpp::Node
 {
 public:
   explicit TeleopVideo(const rclcpp::NodeOptions & options);
 
 private:
-  void on_image(const flux_wrapper::View<sensor_msgs::msg::Image> & image);
+  struct Camera
+  {
+    std::size_t stream;
+    FrameGate gate;
+    // The encoded stream for the blackbox, published only while something subscribes. The
+    // encoder makes no periodic keyframe, so a new subscriber gets one forced.
+    rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr encoded_pub;
+    bool encoded_subscribed = false;
+    std::unique_ptr<H265Encoder> encoder;
+    std::unique_ptr<flux_wrapper::Subscription<sensor_msgs::msg::Image>> image_sub;
+  };
+  void on_image(Camera & camera, const flux_wrapper::View<sensor_msgs::msg::Image> & image);
   void on_rate_timer();
 
   double budget_share_;
   int fps_;
-  FrameGate gate_;
   zenoh::Session session_;
   std::unique_ptr<tierlink::Uplink> uplink_;
   std::optional<zenoh::LivelinessToken> alive_;
-  std::size_t stream_;
   std::shared_ptr<tierlink::BudgetSlot> budget_;
   std::optional<tierlink::BudgetSubscriber> budget_sub_;
-  // The encoded stream for the blackbox, published only while something subscribes. The encoder
-  // makes no periodic keyframe, so a new subscriber gets one forced.
-  rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr encoded_pub_;
-  bool encoded_subscribed_ = false;
-  // Declared after the uplink: it calls the uplink from GStreamer's thread, so it goes first.
-  std::unique_ptr<H265Encoder> encoder_;
-
-  std::unique_ptr<flux_wrapper::Subscription<sensor_msgs::msg::Image>> image_sub_;
+  // Declared after the uplink: the encoders call it from GStreamer's threads, so they go first.
+  std::vector<std::unique_ptr<Camera>> cameras_;
   rclcpp::TimerBase::SharedPtr rate_timer_;
 };
 

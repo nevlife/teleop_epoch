@@ -1,7 +1,10 @@
 """teleop_video and teleop_control in one container.
 
-ros2 launch teleop_epoch teleop.launch.py input_image:=<camera topic> cmd_vel:=<teleop command> \
-    [video_params:=<file>] [control_params:=<file>] [container:=/<running container>]
+ros2 launch teleop_epoch teleop.launch.py input_images:=<topic>[,<topic>...] cmd_vel:=<command> \
+    [streams:=front_cam[,<name>...]] [video_params:=<file>] [control_params:=<file>] \
+    [container:=/<running container>]
+
+streams names the cameras on the link, in the order of input_images.
 
 Without container it starts a capa_component_container, which flux needs.
 """
@@ -14,14 +17,22 @@ from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
 
 
+def split(context, name):
+    return [v for v in LaunchConfiguration(name).perform(context).split(',') if v]
+
+
 def launch_setup(context):
+    streams = split(context, 'streams')
+    images = split(context, 'input_images')
+    if len(streams) != len(images):
+        raise RuntimeError('streams and input_images must have the same length')
     nodes = [
         ComposableNode(
             package='teleop_epoch',
             plugin='teleop_epoch::TeleopVideo',
             name='teleop_video',
-            parameters=[LaunchConfiguration('video_params')],
-            remappings=[('~/input/image', LaunchConfiguration('input_image'))],
+            parameters=[LaunchConfiguration('video_params'), {'streams': streams}],
+            remappings=[(f'~/input/{s}/image', i) for s, i in zip(streams, images)],
         ),
         ComposableNode(
             package='teleop_epoch',
@@ -60,7 +71,8 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
-            DeclareLaunchArgument('input_image'),
+            DeclareLaunchArgument('input_images'),
+            DeclareLaunchArgument('streams', default_value='front_cam'),
             DeclareLaunchArgument('cmd_vel'),
             DeclareLaunchArgument('stop', default_value='teleop/stop'),
             DeclareLaunchArgument('estop', default_value='/remote/estop'),

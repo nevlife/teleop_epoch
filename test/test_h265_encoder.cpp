@@ -86,6 +86,11 @@ TEST(H265Encoder, NvcudaKeyframesOnlyOnRequestWhileTheBitrateChanges)
   expect_keyframes_only_on_request(EncoderKind::NvCudaH265, 150);
 }
 
+TEST(H265Encoder, DetectedEncoderKeepsKeyframesOnlyOnRequest)
+{
+  expect_keyframes_only_on_request(teleop_epoch::detect_encoder(), 150);
+}
+
 TEST(H265Encoder, UnknownElementsAreNotParsed)
 {
   EXPECT_EQ(teleop_epoch::parse_encoder("nvcudah265enc"), EncoderKind::NvCudaH265);

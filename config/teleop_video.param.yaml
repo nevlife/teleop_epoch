@@ -18,12 +18,13 @@
       burst_ms: 100
       delay_window_ms: 10000
     encoder:
-      # nvcudah265enc (NVIDIA GPU), nvv4l2h265enc (Jetson AGX Orin, Orin NX), x265enc (CPU).
-      element: "nvcudah265enc"
+      # auto: the first that encodes a test frame of nvv4l2h265enc (Jetson: VIC scales, NVENC
+      # encodes), nvcudah265enc (NVIDIA GPU: CUDA scales) and x265enc (CPU). Or one of them.
+      element: "auto"
       width: 640
       fps: 15
-      # Part of the link budget given to the encoder; the rest covers framing and other teleop
-      # streams.
+      # Part of the link budget given to the encoders, split equally among the cameras; the rest
+      # covers framing and other teleop streams.
       budget_share: 0.9
       rate_update_ms: 100
       # A frame waiting longer than this is dropped and a keyframe follows. A keyframe is several
