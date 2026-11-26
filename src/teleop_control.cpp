@@ -52,7 +52,9 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
   issuer_(session_, get_parameter("link.prefix").as_string()),
   alive_(session_.liveliness_declare_token(zenoh::KeyExpr(
     tierlink::alive_key(get_parameter("link.prefix").as_string(), "teleop_control")))),
-  hop_pub_(session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Teleop, "hop")
+  hop_pub_(session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Teleop, "hop"),
+  applied_pub_(
+    session_, get_parameter("link.prefix").as_string(), tierlink::Tier::Teleop, "applied")
 {
   const std::string prefix = get_parameter("link.prefix").as_string();
   cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("~/output/cmd_vel", 1);
@@ -92,18 +94,27 @@ TeleopControl::TeleopControl(const rclcpp::NodeOptions & options)
       if (r) {
         std::lock_guard<std::mutex> lock(mutex_);
         logic_.on_video_delay(std::max(r->queue_delay, r->stall), steady_now());
+        report_ = r;
       }
     },
     zenoh::closures::none);
+
+  teleop_budget_sub_.emplace(session_, prefix, tierlink::Tier::Teleop, budgets_[0]);
+  monitor_budget_sub_.emplace(session_, prefix, tierlink::Tier::Monitor, budgets_[1]);
+  applied_timer_ =
+    create_wall_timer(milliseconds(declare_parameter<int>("link.applied_ms")), [this] {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (applied_) {
+        applied_pub_.send(encode(*applied_));
+      }
+    });
 
   const auto ping_period = milliseconds(declare_parameter<int>("link.ping_ms"));
   pinger_ = std::thread([this, prefix, ping_period] {
     while (!stopping_) {
       const auto next = std::chrono::steady_clock::now() + ping_period;
       const auto rtt = tierlink::ping_server(session_, prefix, ping_period.count());
-      if (rtt) {
-        hop_pub_.send(encode_hop(*rtt));
-      }
+      hop_pub_.send(encode_hop(vehicle_link(rtt.value_or(Nanos{0}), ping_period)));
       std::this_thread::sleep_until(next);
     }
   });
@@ -115,9 +126,33 @@ TeleopControl::~TeleopControl()
   pinger_.join();
 }
 
+tierlink::teleop::VehicleLink TeleopControl::vehicle_link(Nanos rtt, Nanos fresh_within)
+{
+  tierlink::teleop::VehicleLink m;
+  m.rtt = rtt;
+  const auto now = tierlink::steady_now();
+  // A budget older than a ping period is no budget: the link manager stopped.
+  const auto bps = [&](const tierlink::BudgetSlot & slot) {
+    const auto b = slot.get();
+    return b && now - b->first <= fresh_within ? b->second : 0;
+  };
+  m.teleop_budget_bps = bps(*budgets_[0]);
+  m.monitor_budget_bps = bps(*budgets_[1]);
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (report_) {
+    m.sent_bps = report_->sent_bps;
+    m.acked_bps = report_->acked_bps;
+    m.lost_bps = report_->lost_bps;
+    m.queue_delay = report_->queue_delay;
+    m.stall = report_->stall;
+  }
+  return m;
+}
+
 void TeleopControl::apply(const ControlOutput & out)
 {
   if (out.motion) {
+    applied_ = tierlink::teleop::Applied{out.motion->linear_mps, out.motion->angular_rps};
     geometry_msgs::msg::Twist twist;
     twist.linear.x = out.motion->linear_mps;
     twist.angular.z = out.motion->angular_rps;

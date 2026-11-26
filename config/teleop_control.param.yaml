@@ -8,6 +8,8 @@
       connect: ["tcp/127.0.0.1:7447"]
       # Round trip to the server, sent to the operator on the hop key.
       ping_ms: 1000
+      # The velocity command last published, sent to the operator to compare with what it sent.
+      applied_ms: 100
     guard:
       # The operator sends at 20 Hz; five missed commands stop the vehicle.
       watchdog_ms: 250

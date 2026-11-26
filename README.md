@@ -24,8 +24,12 @@ This package holds the vehicle's ROS 2 nodes only. The control messages on the w
 ## Running
 
 ```bash
-ros2 launch teleop_epoch teleop.launch.py input_image:=<camera topic> cmd_vel:=<teleop command>
+ros2 launch teleop_epoch teleop.launch.py input_images:=<topic>[,<topic>...] cmd_vel:=<teleop command> \
+    [streams:=front_cam[,<name>...]]
 ```
+
+`streams` names the cameras on the link, in the order of `input_images`. The default is one camera,
+`front_cam`.
 
 Both components run in one `capa_component_container` unless `container:=` names a running one,
 because flux needs it. Parameters are in `config/teleop_video.param.yaml` and
@@ -34,10 +38,13 @@ because flux needs it. Parameters are in `config/teleop_video.param.yaml` and
 
 ### teleop_video
 
-Takes `~/input/image` (`sensor_msgs/Image` over flux), lets 15 frames per second through, encodes
-them at 640 pixels wide and sends each access unit as one item of the `front_cam` stream. The
-encoder bitrate follows the teleop budget of the vehicle's link manager (`tierlink_edge`) every
-`encoder.rate_update_ms`, and its own controller (`Aimd`) while no budget arrives. A keyframe
+Takes `~/input/<stream>/image` (`sensor_msgs/Image` over flux) for every name in `streams`, lets 15
+frames per second of each through, encodes them at 640 pixels wide and sends each access unit as
+one item of that stream. All cameras go out through one Uplink, because the link manager keeps one
+report per tier: separate processes would overwrite each other's reports and each take the whole
+teleop budget. The cameras share the budget equally; it follows the teleop budget of the vehicle's
+link manager (`tierlink_edge`) every `encoder.rate_update_ms`, and the own controller (`Aimd`)
+while no budget arrives. A keyframe
 is forced when the stream dropped a frame or the receiver asked for one; otherwise only the first
 frame is a keyframe. A frame that waited longer than `encoder.max_delay_ms` is dropped.
 
@@ -45,15 +52,21 @@ Frames go out in pieces of `link.chunk_bytes` (1200, one UDP datagram with Zenoh
 one XOR parity piece after every `link.fec_group` pieces, so one lost piece per group is rebuilt
 by the receiver instead of costing a keyframe. The encoder aims at the budget less the parity.
 
-| `encoder.element` | Host                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `nvcudah265enc`   | NVIDIA GPU. It changes the bitrate without a keyframe; the older `nvh265enc` and `x265enc` start a new GOP on every change |
-| `nvv4l2h265enc`   | Jetson AGX Orin, Orin NX. Not yet run on a Jetson                                                                          |
-| `x265enc`         | CPU, for Jetson Orin Nano (no hardware encoder) and tests                                                                  |
+| `encoder.element` | Scaling           | Host                                                                                                                                      |
+| ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto`            | -                 | The first of `nvv4l2h265enc` and `nvcudah265enc` that encodes a test frame, else `x265enc`. An installed element without its engine fails |
+| `nvv4l2h265enc`   | VIC (`nvvidconv`) | Jetson AGX Orin, Orin NX. 3-byte `rgb8` and `bgr8` are padded to 4 bytes on the CPU first, since VIC does not convert them                |
+| `nvcudah265enc`   | CUDA              | NVIDIA GPU. It changes the bitrate without a keyframe; the older `nvh265enc` and `x265enc` start a new GOP on every change                |
+| `x265enc`         | CPU               | Jetson Orin Nano (no hardware encoder) and tests                                                                                          |
+
+On the AGX Orin, scaling a 960x600 BGRx frame to 640 wide took about 1.3 ms of CPU per frame with VIC
+and 9.5 ms on the CPU (`videoconvert ! videoscale`), one `gst-launch-1.0` run each, not on a
+dedicated core. `nvv4l2h265enc` ignores GStreamer's force-key-unit event, so a keyframe is forced
+with its `force-IDR` signal.
 
 A bitrate change under a tenth is not passed to the encoder, so `x265enc` keeps its GOP.
 
-While something subscribes to `~/output/encoded` (`sensor_msgs/CompressedImage`, format `h265`),
+While something subscribes to `~/output/<stream>/encoded` (`sensor_msgs/CompressedImage`, format `h265`),
 every access unit is also published there, for the blackbox; a new subscriber gets a keyframe.
 
 ### teleop_control
@@ -87,7 +100,10 @@ operator shows it in the top bar. Without video reports only the command age cou
 
 Arm, disarm, e-stop requests and rejected commands (once per reason) go to `~/output/events`
 (`std_msgs/String`). Every `link.ping_ms` it times its round trip to the server
-(`<prefix>/server/ping`) and sends it on the `hop` key, so the operator can tell which hop is slow.
+(`<prefix>/server/ping`) and sends it on the `hop` key with the teleop tier's last link report and
+the link manager's budgets, so the operator can tell which hop is slow and sees the uplink as the
+vehicle does. Every `link.applied_ms` it sends the velocity command it last published on the
+`applied` key, so the operator can compare it with what it sent.
 
 ## Build and test
 
