@@ -29,14 +29,16 @@ add_library(teleop_video_component SHARED src/teleop_video.cpp)
 target_compile_options(teleop_video_component PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(teleop_video_component
   teleop_epoch_core flux_wrapper::flux_wrapper tierlink::tierlink)
-ament_target_dependencies(teleop_video_component rclcpp rclcpp_components sensor_msgs)
+target_link_libraries(teleop_video_component
+  ${rclcpp_TARGETS} ${rclcpp_components_TARGETS} ${sensor_msgs_TARGETS})
 rclcpp_components_register_node(teleop_video_component
   PLUGIN "teleop_epoch::TeleopVideo" EXECUTABLE teleop_video_node)
 
 add_library(teleop_control_component SHARED src/teleop_control.cpp)
 target_compile_options(teleop_control_component PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(teleop_control_component teleop_epoch_core tierlink::tierlink)
-ament_target_dependencies(teleop_control_component rclcpp rclcpp_components geometry_msgs std_msgs)
+target_link_libraries(teleop_control_component
+  ${rclcpp_TARGETS} ${rclcpp_components_TARGETS} ${geometry_msgs_TARGETS} ${std_msgs_TARGETS})
 rclcpp_components_register_node(teleop_control_component
   PLUGIN "teleop_epoch::TeleopControl" EXECUTABLE teleop_control_node)
 
