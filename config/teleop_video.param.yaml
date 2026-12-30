@@ -19,7 +19,7 @@
       delay_window_ms: 10000
     encoder:
       # auto: the first that encodes a test frame of nvv4l2h265enc (Jetson: VIC scales, NVENC
-      # encodes), nvcudah265enc (NVIDIA GPU: CUDA scales) and x265enc (CPU). Or one of them.
+      # encodes), nvh265enc (NVIDIA GPU: CUDA scales) and x265enc (CPU). Or one of them.
       element: "auto"
       width: 640
       fps: 15

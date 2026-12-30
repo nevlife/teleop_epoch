@@ -75,15 +75,15 @@ TEST(H265Encoder, X265KeyframesOnlyOnRequestUnderSmallBitrateSteps)
   expect_keyframes_only_on_request(EncoderKind::X265, 5);
 }
 
-TEST(H265Encoder, NvcudaKeyframesOnlyOnRequestWhileTheBitrateChanges)
+TEST(H265Encoder, NvencKeyframesOnlyOnRequestWhileTheBitrateChanges)
 {
   gst_init(nullptr, nullptr);
-  GstElementFactory * nvenc = gst_element_factory_find("nvcudah265enc");
+  GstElementFactory * nvenc = gst_element_factory_find("nvh265enc");
   if (nvenc == nullptr) {
-    GTEST_SKIP() << "no nvcudah265enc on this host";
+    GTEST_SKIP() << "no nvh265enc on this host";
   }
   gst_object_unref(nvenc);
-  expect_keyframes_only_on_request(EncoderKind::NvCudaH265, 150);
+  expect_keyframes_only_on_request(EncoderKind::NvH265, 150);
 }
 
 TEST(H265Encoder, DetectedEncoderKeepsKeyframesOnlyOnRequest)
@@ -93,7 +93,7 @@ TEST(H265Encoder, DetectedEncoderKeepsKeyframesOnlyOnRequest)
 
 TEST(H265Encoder, UnknownElementsAreNotParsed)
 {
-  EXPECT_EQ(teleop_epoch::parse_encoder("nvcudah265enc"), EncoderKind::NvCudaH265);
+  EXPECT_EQ(teleop_epoch::parse_encoder("nvh265enc"), EncoderKind::NvH265);
   EXPECT_EQ(teleop_epoch::parse_encoder("nvv4l2h265enc"), EncoderKind::Jetson);
-  EXPECT_FALSE(teleop_epoch::parse_encoder("nvh265enc"));
+  EXPECT_FALSE(teleop_epoch::parse_encoder("nvcudah265enc"));
 }

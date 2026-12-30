@@ -46,7 +46,7 @@ EncoderKind encoder_kind(const std::string & element)
   const auto kind = parse_encoder(element);
   if (!kind) {
     throw std::invalid_argument(
-      "encoder.element must be auto, nvcudah265enc, nvv4l2h265enc or x265enc");
+      "encoder.element must be auto, nvh265enc, nvv4l2h265enc or x265enc");
   }
   return *kind;
 }
@@ -54,8 +54,8 @@ EncoderKind encoder_kind(const std::string & element)
 const char * kind_name(EncoderKind kind)
 {
   switch (kind) {
-    case EncoderKind::NvCudaH265:
-      return "nvcudah265enc";
+    case EncoderKind::NvH265:
+      return "nvh265enc";
     case EncoderKind::Jetson:
       return "nvv4l2h265enc";
     case EncoderKind::X265:

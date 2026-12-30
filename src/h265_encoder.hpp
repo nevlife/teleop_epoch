@@ -14,13 +14,14 @@
 namespace teleop_epoch
 {
 
-// nvcudah265enc: NVIDIA GPU; it changes bitrate without a keyframe, unlike the older nvh265enc.
+// nvh265enc: NVIDIA GPU; it changes bitrate without a keyframe. Older GStreamer releases call
+// it nvcudah265enc, with other option names.
 // nvv4l2h265enc: Jetson AGX Orin and Orin NX. x265enc: CPU, for hosts without an encoder (Jetson
 // Orin Nano) and for tests.
-enum class EncoderKind { NvCudaH265, Jetson, X265 };
+enum class EncoderKind { NvH265, Jetson, X265 };
 
 std::optional<EncoderKind> parse_encoder(std::string_view element);
-// The first of Jetson, NvCudaH265 that encodes a test frame on this host, else X265.
+// The first of Jetson, NvH265 that encodes a test frame on this host, else X265.
 EncoderKind detect_encoder();
 
 struct EncoderConfig

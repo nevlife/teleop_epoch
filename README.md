@@ -54,9 +54,9 @@ by the receiver instead of costing a keyframe. The encoder aims at the budget le
 
 | `encoder.element` | Scaling           | Host                                                                                                                                      |
 | ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto`            | -                 | The first of `nvv4l2h265enc` and `nvcudah265enc` that encodes a test frame, else `x265enc`. An installed element without its engine fails |
+| `auto`            | -                 | The first of `nvv4l2h265enc` and `nvh265enc` that encodes a test frame, else `x265enc`. An installed element without its engine fails |
 | `nvv4l2h265enc`   | VIC (`nvvidconv`) | Jetson AGX Orin, Orin NX. 3-byte `rgb8` and `bgr8` are padded to 4 bytes on the CPU first, since VIC does not convert them                |
-| `nvcudah265enc`   | CUDA              | NVIDIA GPU. It changes the bitrate without a keyframe; the older `nvh265enc` and `x265enc` start a new GOP on every change                |
+| `nvh265enc`       | CUDA              | NVIDIA GPU. It changes the bitrate without a keyframe; `x265enc` starts a new GOP on every change. Written for GStreamer 1.28; older releases call it `nvcudah265enc`, with other option names |
 | `x265enc`         | CPU               | Jetson Orin Nano (no hardware encoder) and tests                                                                                          |
 
 On the AGX Orin, scaling a 960x600 BGRx frame to 640 wide took about 1.3 ms of CPU per frame with VIC
@@ -113,7 +113,7 @@ colcon test --packages-select teleop_epoch
 colcon test-result --test-result-base build/teleop_epoch
 ```
 
-The NVENC encoder test is skipped on a host without `nvcudah265enc`.
+The NVENC encoder test is skipped on a host without `nvh265enc`.
 
 ## Experiments
 

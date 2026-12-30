@@ -45,10 +45,10 @@ std::string scale_and_encode(const EncoderConfig & c, std::string_view input, st
     ",width=" + std::to_string(c.width) + ",height=" + std::to_string(height) + " ! ";
   const std::string kbps = std::to_string(c.bitrate_kbps);
   switch (c.kind) {
-    case EncoderKind::NvCudaH265:
+    case EncoderKind::NvH265:
       return "cudaupload ! cudaconvertscale ! video/x-raw(memory:CUDAMemory),format=NV12" + size +
-             "nvcudah265enc name=enc preset=p1 tune=ultra-low-latency rate-control=cbr "
-             "zero-reorder-delay=true b-frames=0 gop-size=-1 bitrate=" +
+             "nvh265enc name=enc preset=p1 tune=ultra-low-latency rc-mode=cbr "
+             "zerolatency=true bframes=0 gop-size=-1 bitrate=" +
              kbps;
     case EncoderKind::Jetson:
       // VIC converts no 3-byte RGB, and nvvidconv's GPU mode needs an EGL display.
@@ -109,7 +109,7 @@ void init_gstreamer()
 EncoderKind detect_encoder()
 {
   init_gstreamer();
-  for (const EncoderKind kind : {EncoderKind::Jetson, EncoderKind::NvCudaH265}) {
+  for (const EncoderKind kind : {EncoderKind::Jetson, EncoderKind::NvH265}) {
     if (runs(kind)) {
       return kind;
     }
@@ -119,7 +119,7 @@ EncoderKind detect_encoder()
 
 std::optional<EncoderKind> parse_encoder(std::string_view element)
 {
-  if (element == "nvcudah265enc") return EncoderKind::NvCudaH265;
+  if (element == "nvh265enc") return EncoderKind::NvH265;
   if (element == "nvv4l2h265enc") return EncoderKind::Jetson;
   if (element == "x265enc") return EncoderKind::X265;
   return std::nullopt;
