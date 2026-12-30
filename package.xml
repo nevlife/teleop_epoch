@@ -20,7 +20,7 @@
   <depend>std_msgs</depend>
   <depend>tierlink</depend>
 
-  <exec_depend>capa_ros</exec_depend>
+  <exec_depend>capa_components</exec_depend>
   <exec_depend>gstreamer1.0-plugins-bad</exec_depend>
   <exec_depend>gstreamer1.0-plugins-good</exec_depend>
   <exec_depend>launch_ros</exec_depend>
